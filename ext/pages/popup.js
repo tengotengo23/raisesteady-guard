@@ -20,6 +20,7 @@ async function main() {
   const row = (label, on) => el('li', {}, el('span', { text: label }), el('span', { class: on ? 'pp-on' : 'pp-off', text: t(on ? 'on' : 'off') }));
   $('list').replaceChildren(
     row(t('f_safesearch'), true),
+    row(t('f_suggest'), true),
     row(t('f_filter'), true),
     row(t('f_focus'), s.config.focusMode),
     row(t('f_ads'), s.config.adblock),

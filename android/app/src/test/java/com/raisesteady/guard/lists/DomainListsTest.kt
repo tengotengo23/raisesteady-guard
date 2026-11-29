@@ -112,6 +112,8 @@ class DomainListsTest {
             .map { it.jsonObject["domain"]!!.jsonPrimitive.content }
         assertEquals((ruleDomains("social") + feeds).size, lists.count(Category.SOCIAL))
         assertEquals(strings("shared/doh.json", "domains").toSet().size, lists.count(Category.DOH))
+        assertEquals(strings("shared/short-video.json", "domains").toSet().size, lists.count(Category.SHORT_VIDEO))
+        assertTrue(lists.contains(Category.SHORT_VIDEO, "www.tiktok.com"))
         val ips = Json.parseToJsonElement(TestData.asset("doh-ips.json").readText()).jsonArray
         assertEquals(strings("shared/doh.json", "ips").size, ips.size)
         assertTrue(ips.size > 1000)

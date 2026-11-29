@@ -88,6 +88,9 @@ func TestLinuxFilesAndTypes(t *testing.T) {
 		if m["ForceGoogleSafeSearch"] != true {
 			t.Errorf("%s ForceGoogleSafeSearch = %v, want true", p, m["ForceGoogleSafeSearch"])
 		}
+		if m["SearchSuggestEnabled"] != false {
+			t.Errorf("%s SearchSuggestEnabled = %v, want false", p, m["SearchSuggestEnabled"])
+		}
 		if m["DownloadRestrictions"] != float64(1) {
 			t.Errorf("%s DownloadRestrictions = %v, want 1", p, m["DownloadRestrictions"])
 		}
@@ -117,7 +120,7 @@ func TestLinuxFilesAndTypes(t *testing.T) {
 		}
 	}
 	edge := readJSON(t, filepath.Join(root, "etc/opt/edge/policies/managed", OurFile))
-	if edge["InPrivateModeAvailability"] != float64(1) || edge["ForceBingSafeSearch"] != float64(2) {
+	if edge["InPrivateModeAvailability"] != float64(1) || edge["ForceBingSafeSearch"] != float64(2) || edge["AddressBarTrendingSuggestEnabled"] != false {
 		t.Errorf("edge = %v", edge)
 	}
 	if bm, ok := edge["ManagedFavorites"].([]any); !ok || len(bm) == 0 {
@@ -126,6 +129,15 @@ func TestLinuxFilesAndTypes(t *testing.T) {
 	ff := readJSON(t, filepath.Join(root, "etc/firefox/policies/policies.json"))["policies"].(map[string]any)
 	if ff["DisablePrivateBrowsing"] != true || ff["PrivateBrowsingModeAvailability"] != float64(1) {
 		t.Errorf("firefox private browsing = %v %v", ff["DisablePrivateBrowsing"], ff["PrivateBrowsingModeAvailability"])
+	}
+	if ff["SearchSuggestEnabled"] != false {
+		t.Errorf("firefox SearchSuggestEnabled = %v, want false", ff["SearchSuggestEnabled"])
+	}
+	if fs, _ := ff["FirefoxSuggest"].(map[string]any); fs["WebSuggestions"] != false || fs["SponsoredSuggestions"] != false || fs["ImproveSuggest"] != false || fs["Locked"] != true {
+		t.Errorf("firefox FirefoxSuggest = %v", ff["FirefoxSuggest"])
+	}
+	if fh, _ := ff["FirefoxHome"].(map[string]any); fh["SponsoredTopSites"] != false || fh["SponsoredStories"] != false || fh["SponsoredPocket"] != false || fh["Locked"] != true {
+		t.Errorf("firefox FirefoxHome = %v", ff["FirefoxHome"])
 	}
 	if doh := ff["DNSOverHTTPS"].(map[string]any); doh["Locked"] != true || doh["Enabled"] != true || doh["Fallback"] != false {
 		t.Errorf("firefox DNSOverHTTPS = %v", doh)

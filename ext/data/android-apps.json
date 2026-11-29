@@ -1,6 +1,6 @@
 {
  "version": 1,
- "note": "Android apps with a default level in RaiseSteady Guard for Android (P2-162). kind: game and video start on Game time; social starts Blocked under minAge (the minimum age in its own terms, as shared/social-domains.json) and on Game time from it; chat starts Blocked under minAge and Allowed from it (as pc-apps.json); bypass (built-in proxy, VPN or Tor) starts Blocked at every age. Any installed app in Android's game category also starts on Game time. Every package id was checked on its Google Play page on 5 Nov 2026 (com.ss.android.ugc.trill is listed in Asian stores only; checked with gl=JP). The parent can change every level.",
+ "note": "Android apps with a default level in RaiseSteady Guard for Android (P2-162). kind: game and video start on Game time; social (social networks and short video) starts Blocked at every age (P2-294; minAge stays as the minimum age in its own terms, as shared/social-domains.json); chat starts Blocked under minAge and Allowed from it (as pc-apps.json); bypass (built-in proxy, VPN or Tor) starts Blocked at every age. Any installed app in Android's game category also starts on Game time. Every package id was checked on its Google Play page on 5 Nov 2026 (com.ss.android.ugc.trill is listed in Asian stores only; checked with gl=JP; the short-video and social apps added in P2-294 were checked on 30 Nov 2026). The parent can change every level.",
  "youtubeKids": "com.google.android.apps.youtube.kids",
  "apps": [
   {
@@ -187,7 +187,7 @@
    "packages": [
     "com.discord"
    ],
-   "kind": "chat",
+   "kind": "social",
    "minAge": 13,
    "from": "https://discord.com/terms"
   },
@@ -207,9 +207,99 @@
    "packages": [
     "com.facebook.orca"
    ],
-   "kind": "chat",
+   "kind": "social",
    "minAge": 13,
    "from": "https://www.facebook.com/terms"
+  },
+  {
+   "id": "likee",
+   "name": "Likee",
+   "packages": [
+    "video.like"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=video.like"
+  },
+  {
+   "id": "kwai",
+   "name": "Kwai",
+   "packages": [
+    "com.kwai.video"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=com.kwai.video"
+  },
+  {
+   "id": "snackvideo",
+   "name": "Snack Video",
+   "packages": [
+    "com.kwai.bulldog"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=com.kwai.bulldog"
+  },
+  {
+   "id": "lemon8",
+   "name": "Lemon8",
+   "packages": [
+    "com.bd.nproject"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=com.bd.nproject"
+  },
+  {
+   "id": "moj",
+   "name": "Moj",
+   "packages": [
+    "in.mohalla.video"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=in.mohalla.video"
+  },
+  {
+   "id": "josh",
+   "name": "Josh",
+   "packages": [
+    "com.eterno.shortvideos"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=com.eterno.shortvideos"
+  },
+  {
+   "id": "bereal",
+   "name": "BeReal",
+   "packages": [
+    "com.bereal.ft"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=com.bereal.ft"
+  },
+  {
+   "id": "yubo",
+   "name": "Yubo",
+   "packages": [
+    "co.yellw.yellowapp"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=co.yellw.yellowapp"
+  },
+  {
+   "id": "linkedin",
+   "name": "LinkedIn",
+   "packages": [
+    "com.linkedin.android"
+   ],
+   "kind": "social",
+   "minAge": 13,
+   "from": "https://play.google.com/store/apps/details?id=com.linkedin.android"
   },
   {
    "id": "telegram",

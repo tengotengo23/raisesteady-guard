@@ -530,6 +530,15 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request, lang string,
 		st.Weekend, st.Homework = wk, hw
 		st.SearchesOff = f.Get("searches") != "on"
 		st.TopicsOff = f.Get("topics") != "on"
+		st.CatsOff = nil
+		for _, k := range core.CatKeys {
+			if f.Get("cat_"+k) != "on" {
+				if st.CatsOff == nil {
+					st.CatsOff = map[string]bool{}
+				}
+				st.CatsOff[k] = true
+			}
+		}
 		return nil
 	})
 	if err != nil {

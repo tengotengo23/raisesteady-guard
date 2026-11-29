@@ -141,7 +141,14 @@ test('the page checks always get the helpline list, also with the topic filter o
   const on = topicsValue({ topics: true, allow: ['x.org'] }, topicData);
   assert.equal(on.on, true); assert.ok(on.data); assert.deepEqual(on.allow, ['x.org']);
   const off = topicsValue({ topics: false, allow: [] }, topicData);
-  assert.equal(off.on, false); assert.equal(off.data, null);
+  // P2-294 (behaviour the brief requires): the legacy switch turns off the five switchable categories,
+  // but sexual content has no switch, so the page checks still get the data and still catch it.
+  assert.equal(off.on, true); assert.ok(off.data);
+  assert.deepEqual(off.cats, { identity: false, violence: false, origins: false, occult: false, bait: false });
+  const offM = sandbox.KGTopics.create(off.data, { cats: off.cats });
+  assert.equal(offM.matchTitle('sexy dance video').hit, true);
+  assert.equal(offM.matchTitle('lgbt pride for kids').hit, false);
+  assert.equal(offM.matchTitle('zombie survival').hit, false);
   assert.ok(off.helplines.includes('findahelpline.com'));
   assert.equal(topicsValue(null, null).helplines.length, 0);
 });

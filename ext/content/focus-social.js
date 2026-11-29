@@ -3,6 +3,11 @@
 // Explore, For You) the feed is hidden and a small panel with that site's search takes its place, in the
 // page flow. Search, profiles and messages keep working; sign-in pages (a password field) are left alone. Selectors live in one object per site below:
 // sites change their layout often, so update them there.
+// P2-294: feed-free applies whatever focus mode is set to (as Shorts do on YouTube). Short-video addresses
+// (/reel, /reels, /shorts, /stories, /clips, /spotlight at the start of the path) open the block page even when
+// the site moved there inside the page (history.pushState or replaceState, which the network rules never see):
+// the address check below runs every 300 ms, on popstate and on page changes. Short videos played inside a
+// feed page without an address change are not caught here; the hidden feed covers the feed pages.
 (() => {
   'use strict';
   const de = document.documentElement;
@@ -176,7 +181,15 @@ button { min-height: 3em; min-width: 44px; padding: .5em 1.3em; font: inherit; f
     }
   }
 
+  const SHORT = /^\/(reels?|shorts|stories|clips|spotlight)(\/|$)/i;
+  let leaving = false;
   function route() {
+    if (SHORT.test(location.pathname)) {
+      de.classList.add('kg-ff-on', 'kg-ff-feed'); // hidden until the block page loads, and if it cannot
+      if (!leaving) { leaving = true; try { location.replace(api.runtime.getURL('pages/blocked.html?reason=shorts')); } catch { leaving = false; } }
+      if (document.body) place();
+      return;
+    }
     const feed = on && isFeed(location.pathname);
     de.classList.toggle('kg-ff-on', on);
     de.classList.toggle('kg-ff-feed', feed);
@@ -191,7 +204,7 @@ button { min-height: 3em; min-width: 44px; padding: .5em 1.3em; font: inherit; f
 
   const apply = (s) => {
     if (s && typeof s === 'object') {
-      on = s.focusMode !== false;
+      // focusMode is not read here: feed-free stays on with focus mode off (P2-294).
       if (!strings || s.lang !== apply.lang) {
         apply.lang = s.lang;
         api.runtime.sendMessage({ type: 'kg:focus:i18n', lang: s.lang || 'en' }).then((r) => { if (r && r.strings) { strings = r.strings; if (panel) panel._fill(); } }).catch(() => {});

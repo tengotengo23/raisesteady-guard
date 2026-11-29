@@ -47,12 +47,16 @@ class DnsDeciderTest {
         assertEquals(BlockReason.CANARY, reason("use-application-dns.net", band16))
     }
 
-    @Test fun socialUnderItsMinimumAge() {
+    @Test fun socialAtEveryAge() {
+        // P2-294: blocked for every age, past the sites' own minimum ages too.
         assertEquals(BlockReason.SOCIAL, reason("tiktok.com", band9))
         assertEquals(BlockReason.SOCIAL, reason("static.xx.fbcdn.net", band9))
-        assertEquals(Decision.Forward, d("tiktok.com", band13))
-        assertEquals(BlockReason.SOCIAL, reason("vk.com", band13)) // VK and OK: 14 in their terms
-        assertEquals(Decision.Forward, d("vk.com", band16))
+        assertEquals(BlockReason.SOCIAL, reason("tiktok.com", band13))
+        assertEquals(BlockReason.SOCIAL, reason("vk.com", band13))
+        assertEquals(BlockReason.SOCIAL, reason("vk.com", band16))
+        assertEquals(BlockReason.SOCIAL, reason("www.instagram.com", band16))
+        // Not social: ordinary sites stay open.
+        assertEquals(Decision.Forward, d("en.wikipedia.org", band16))
     }
 
     @Test fun topicSitesAreTheirOwnCategoryWhileTheFilterIsOn() {
@@ -77,7 +81,12 @@ class DnsDeciderTest {
 
     @Test fun parentListsAllowAndBlock() {
         assertEquals(Decision.Forward, d("www.pornhub.com", band9.copy(allow = setOf("pornhub.com"))))
-        assertEquals(Decision.Forward, d("tiktok.com", band9.copy(allow = setOf("tiktok.com"))))
+        // P2-294 review: short video is blocked above the Allow list (allowing tiktok.com does not open it);
+        // a social network on the Allow list still opens.
+        assertEquals(BlockReason.SOCIAL, reason("tiktok.com", band9.copy(allow = setOf("tiktok.com"))))
+        assertEquals(BlockReason.SOCIAL, reason("www.tiktok.com", band16.copy(allow = setOf("tiktok.com", "www.tiktok.com"))))
+        assertEquals(BlockReason.SOCIAL, reason("lemon8-app.com", band16.copy(allow = setOf("lemon8-app.com"))))
+        assertEquals(Decision.Forward, d("vk.com", band16.copy(allow = setOf("vk.com"))))
         assertEquals(BlockReason.PARENT, reason("games.example.org", band9.copy(block = setOf("example.org"))))
         // The parent's Block list wins over safe search (as the extension's rule order).
         assertEquals(BlockReason.PARENT, reason("www.youtube.com", band9.copy(block = setOf("youtube.com"))))

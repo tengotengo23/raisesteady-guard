@@ -53,6 +53,9 @@ a { color: var(--kg-accent); }
 .kg-input:focus-visible, .kg-select:focus-visible, .kg-textarea:focus-visible { outline: 3px solid var(--kg-focus); outline-offset: 2px; }
 .kg-check { display: flex; gap: 12px; align-items: flex-start; min-height: var(--kg-tap); padding: 8px 0; cursor: pointer; }
 .kg-check input { width: 24px; height: 24px; margin: 2px 0 0; flex: none; accent-color: var(--kg-navy); }
+.kg-cats { border: 0; margin: 0; padding: 0; min-width: 0; }
+.kg-cats legend { padding: 0; font-weight: 600; }
+.kg-check span { min-width: 0; overflow-wrap: break-word; }
 .kg-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr)); gap: 10px; }
 .kg-choice { position: relative; }
 .kg-choice input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }

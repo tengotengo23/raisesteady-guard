@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Feed-free mode on scroll sites, live (band 13-15, logged out).
+// Social networks blocked at every age, short-video blocked even when allowed, and feed-free mode on
+// social sites a parent allowed, live (band 13-15, logged out). P2-294.
 //   node tools/build-ext.mjs --dev && node tests/e2e/b-social.mjs
 // Logged out, most sites show a sign-in wall instead of a feed; this suite records what each site showed,
 // so the return can say honestly which sites were really tested.
@@ -37,10 +38,41 @@ try {
   await sleep(800);
   const hp = await browser.newPage();
   await hp.goto(`${ORIGIN}/pages/popup.html`);
-  const r = await hp.evaluate(() => chrome.runtime.sendMessage({ type: 'kg:core:test', op: 'set-settings', settings: { ageBand: '13-15', bedtime: null, limits: { browseMin: null, videoMin: null } } }));
-  await hp.close();
-  check('band 13-15 set (social feed-free)', r && r.cfg && r.cfg.band && r.cfg.band.social === 'feedfree');
+  const base = { ageBand: '13-15', bedtime: null, limits: { browseMin: null, videoMin: null } };
+  const r = await hp.evaluate((st) => chrome.runtime.sendMessage({ type: 'kg:core:test', op: 'set-settings', settings: st }), base);
+  check('band 13-15 set (social blocked at every age since P2-294)', r && r.cfg && r.cfg.band && r.cfg.band.social === 'block');
   await sleep(800);
+
+  // P2-294: the block page and its reason, read from where a navigation lands.
+  const landed = async (url) => {
+    const p = await browser.newPage();
+    try { await p.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch (e) { /* a redirect to the extension may abort the original load */ }
+    await sleep(1500);
+    const u = p.url();
+    await p.close();
+    const m = u.startsWith(`${ORIGIN}/pages/blocked.html`) ? new URL(u).searchParams.get('reason') : null;
+    return { u, reason: m };
+  };
+  for (const [url, want, name] of [['https://www.reddit.com/', 'social', 'Reddit, not allowed'], ['https://www.instagram.com/', 'social', 'Instagram, not allowed'],
+    ['https://www.tiktok.com/', 'shorts', 'TikTok, not allowed'], ['https://www.facebook.com/reel/', 'shorts', 'Facebook reels, not allowed']]) {
+    const l = await landed(url);
+    check(`${name}: block page with reason=${want}`, l.reason === want, l.u.slice(0, 120));
+  }
+
+  // The parent allows the social sites: they open feed-free; short video stays blocked (priority 270 over Allow at 100).
+  const allowed = ['reddit.com', 'instagram.com', 'facebook.com', 'x.com', 'pinterest.com', 'bsky.app', 'tiktok.com'];
+  const r2 = await hp.evaluate((st) => chrome.runtime.sendMessage({ type: 'kg:core:test', op: 'set-settings', settings: st }), { ...base, allow: allowed });
+  await hp.close();
+  check('parent allowed the social sites (settings saved)', r2 && r2.ok && r2.cfg && r2.cfg.band && r2.cfg.band.social === 'block');
+  await sleep(1500);
+  for (const [url, name] of [['https://www.tiktok.com/', 'TikTok'], ['https://www.facebook.com/reel/', 'Facebook /reel/'], ['https://www.instagram.com/reels/', 'Instagram /reels/']]) {
+    const l = await landed(url);
+    check(`${name}, allowed by the parent: still the block page with reason=shorts`, l.reason === 'shorts', l.u.slice(0, 120));
+  }
+  {
+    const l = await landed('https://www.reddit.com/r/space/');
+    check('Reddit, allowed by the parent: not the block page', l.reason === null, l.u.slice(0, 120));
+  }
 
   const state = (p) => p.evaluate(() => {
     const h = document.getElementById('kg-ff-panel');
@@ -88,6 +120,41 @@ try {
     check('Reddit: a community page the child picked stays open', !s4.feed && !s4.panel && s4.mainVisible > 0, s4.url);
     await p.close();
     }
+  }
+
+  // P2-294 review: a move inside the page (history.pushState, which the network rules never see) to a
+  // short-video address on an allowed site still lands on the block page.
+  {
+    const p = await visit('https://www.reddit.com/r/space/', 4000);
+    await p.evaluate(() => history.pushState({}, '', '/reels/abc')).catch(() => {});
+    await sleep(2000);
+    const u = p.url();
+    check('Reddit, allowed: an in-page move to /reels/ opens the block page with reason=shorts', u.startsWith(`${ORIGIN}/pages/blocked.html`) && new URL(u).searchParams.get('reason') === 'shorts', u.slice(0, 120));
+    await p.close();
+  }
+  {
+    const p = await visit('https://www.instagram.com/explore/search/', 4000);
+    await p.evaluate(() => history.replaceState({}, '', '/stories/someone/')).catch(() => {});
+    await sleep(2000);
+    const u = p.url();
+    check('Instagram, allowed: an in-page replaceState to /stories/ opens the block page with reason=shorts', u.startsWith(`${ORIGIN}/pages/blocked.html`) && new URL(u).searchParams.get('reason') === 'shorts', u.slice(0, 120));
+    await p.close();
+  }
+
+  // P2-294 review: the allowed site stays feed-free with focus mode off.
+  {
+    const hp2 = await browser.newPage();
+    await hp2.goto(`${ORIGIN}/pages/popup.html`);
+    const r3 = await hp2.evaluate((st) => chrome.runtime.sendMessage({ type: 'kg:core:test', op: 'set-settings', settings: st }), { ...base, allow: allowed, focusMode: false });
+    await sleep(1500);
+    const f = await hp2.evaluate(() => chrome.storage.local.get('kg.b.focus').then((x) => x['kg.b.focus'])).catch(() => null);
+    check('focus mode off saved (and passed to the content scripts)', r3 && r3.ok && r3.cfg && r3.cfg.focusMode === false && f && f.focusMode === false, JSON.stringify(f).slice(0, 120));
+    await hp2.close();
+    const p = await visit('https://www.reddit.com/');
+    const s = await state(p);
+    if (redditRefused(s)) check('Reddit home with focus mode off: still marked as a feed page (Reddit refused this headless browser, so only the mark is checked)', s.feed, s.url);
+    else check('Reddit home with focus mode off: feed still hidden, panel in its place', s.feed && s.panel && s.mainVisible === 0, `${s.url}; main visible ${s.mainVisible}`);
+    await p.close();
   }
 
   // Best effort: what the others show logged out

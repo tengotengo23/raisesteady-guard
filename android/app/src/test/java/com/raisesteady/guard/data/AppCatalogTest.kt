@@ -27,13 +27,14 @@ class AppCatalogTest {
         assertEquals(Level.ALLOWED, level("com.google.android.apps.youtube.kids", 3, isGame = true))
     }
 
-    @Test fun socialIsBlockedUnderItsMinimumAgeThenGameTime() {
+    @Test fun socialIsBlockedAtEveryAge() {
+        // P2-294: social networks and short video are blocked for every age, past their minimum age too.
         assertEquals(Level.BLOCKED, level("com.zhiliaoapp.musically", 9))
-        assertEquals(Level.GAME_TIME, level("com.zhiliaoapp.musically", 13))
+        assertEquals(Level.BLOCKED, level("com.zhiliaoapp.musically", 13))
         assertEquals(Level.BLOCKED, level("com.instagram.android", 9))
-        // VK and OK are 14: blocked for the 13 to 15 band (its lowest age is 13).
+        assertEquals(Level.BLOCKED, level("com.instagram.android", 16))
         assertEquals(Level.BLOCKED, level("com.vkontakte.android", 13))
-        assertEquals(Level.GAME_TIME, level("com.vkontakte.android", 16))
+        assertEquals(Level.BLOCKED, level("com.vkontakte.android", 16))
     }
 
     @Test fun chatIsBlockedUnderItsMinimumAgeThenAllowed() {

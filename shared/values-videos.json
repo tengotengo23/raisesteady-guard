@@ -1,7 +1,7 @@
 {
  "version": 1,
  "note": "Built by tools/update-values-videos.mjs from reviewed search results (shared/values-queries.json, shared/values-review.json). Never edit by hand.",
- "built": "2026-11-05",
+ "built": "2026-11-29",
  "videos": [
   {
    "id": "BxtYsX0IxbE",
@@ -985,38 +985,10 @@
    ]
   },
   {
-   "id": "TfVmW6sNux8",
-   "title": "Plato's allegory of the ring - Alex Gendler",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "courage"
-   ]
-  },
-  {
    "id": "xTGc1Pyp-Jc",
    "title": "2. The Ring of Gyges: Morality and Hypocrisy",
    "channel": "YaleCourses",
    "channelId": "UC4EY_qnSeAP1xGsh61eOoJA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "courage"
-   ]
-  },
-  {
-   "id": "1RWOpQXTltA",
-   "title": "Plato’s Allegory of the Cave - Alex Gendler",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
    "lang": "en",
    "bands": [
     "13-15",
@@ -2267,35 +2239,6 @@
    ]
   },
   {
-   "id": "Rnf6W8OLmFw",
-   "title": "Your Most Epic Questions Answered! | SciShow Kids Compilation",
-   "channel": "SciShow Kids",
-   "channelId": "UCRFIPG2u1DxKLNuE3y2SjHA",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
-   "id": "dItUGF8GdTw",
-   "title": "5 tips to improve your critical thinking - Samantha Agoos",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
    "id": "HnJ1bqXUnIM",
    "title": "What is Critical Thinking?",
    "channel": "Macat",
@@ -2314,20 +2257,6 @@
    "title": "4 tips for developing critical thinking skills | Steve Pearlman, Ph.D. | TEDxCapeMay",
    "channel": "TEDx Talks",
    "channelId": "UCsT0YIqwnpJCM-mx7-gSA4Q",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
-   "id": "vNDYUlxNIAA",
-   "title": "This tool will help improve your critical thinking - Erick Wilberding",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
    "lang": "en",
    "bands": [
     "13-15",
@@ -2524,20 +2453,6 @@
    "title": "Five ways to spot fake news",
    "channel": "Quartz",
    "channelId": "UC9f78Z5hgtDt0n8JWyfBk8Q",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
-   "id": "hz6GULbowAk",
-   "title": "Why people fall for misinformation - Joseph Isaac",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
    "lang": "en",
    "bands": [
     "13-15",
@@ -2999,38 +2914,10 @@
    ]
   },
   {
-   "id": "wr6fQ4KpbRM",
-   "title": "Why is it so hard to break a bad habit?",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "habits"
-   ]
-  },
-  {
    "id": "PZ7lDrwYdZc",
    "title": "How to become 37.78 times better at anything | Atomic Habits summary (by James Clear)",
    "channel": "Escaping Ordinary (B.C Marx)",
    "channelId": "UCcf1t1tH-Pp5bmu4hbAytwA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "habits"
-   ]
-  },
-  {
-   "id": "FWTNMzK9vG4",
-   "title": "Why you procrastinate even when it feels bad",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
    "lang": "en",
    "bands": [
     "13-15",
@@ -4286,34 +4173,6 @@
    ]
   },
   {
-   "id": "IPBIBcsF4xI",
-   "title": "Простоквашино. Финансовая грамотность – Карманные деньги ⭐ Союзмультфильм 2025",
-   "channel": "Союзмультфильм",
-   "channelId": "UCHS2LM1n3f5cyL-ebgkqyLw",
-   "lang": "ru",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "work"
-   ]
-  },
-  {
-   "id": "esgzWphyqCo",
-   "title": "Простоквашино. Финансовая грамотность – Семейный бюджет ⭐ Союзмультфильм 2024",
-   "channel": "Союзмультфильм",
-   "channelId": "UCHS2LM1n3f5cyL-ebgkqyLw",
-   "lang": "ru",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "work"
-   ]
-  },
-  {
    "id": "5Lbda1tyx4Y",
    "title": "Откуда в семье деньги? Как их заработать и накопить? Мультфильм. Финансовая грамотность для детей.",
    "channel": "БимБиМон",
@@ -4346,20 +4205,6 @@
    "title": "Азбука финансовой грамотности. ВСЕ серии - Смешарики 2D",
    "channel": "TVSmeshariki",
    "channelId": "UC5A-Wp9ujcr5g9sYagAafEA",
-   "lang": "ru",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "work"
-   ]
-  },
-  {
-   "id": "HWa6lJh0GU0",
-   "title": "Простоквашино. Финансовая грамотность – Откуда берутся деньги ⭐ Союзмультфильм 2025",
-   "channel": "Союзмультфильм",
-   "channelId": "UCHS2LM1n3f5cyL-ebgkqyLw",
    "lang": "ru",
    "bands": [
     "6-8",
@@ -4588,20 +4433,6 @@
     "3-5",
     "6-8",
     "9-12"
-   ],
-   "themes": [
-    "resilience"
-   ]
-  },
-  {
-   "id": "R9OCA6UFE-0",
-   "title": "The philosophy of Stoicism - Massimo Pigliucci",
-   "channel": "TED-Ed",
-   "channelId": "UCsooa4yRKGN_zEE8iknghZA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
    ],
    "themes": [
     "resilience"
@@ -5454,20 +5285,6 @@
     "3-5",
     "6-8",
     "9-12"
-   ],
-   "themes": [
-    "relationships"
-   ]
-  },
-  {
-   "id": "1axK79unKEY",
-   "title": "Уроки хорошего поведения | Уроки тетушки Совы | Сборник 1 | Развивающий мультфильм для детей",
-   "channel": "Уроки Тётушки Совы",
-   "channelId": "UCCdRHbJEGEppCJ-pL7qMl1g",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8"
    ],
    "themes": [
     "relationships"
@@ -7200,21 +7017,6 @@
    "title": "Волшебная серна. Знаменитый советский мультфильм-притча (1980)",
    "channel": "Советский юмор",
    "channelId": "UCGrvFudvfwDZD88BEzxh3Uw",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "gratitude"
-   ]
-  },
-  {
-   "id": "2kGWNCG1OOE",
-   "title": "Петух и краски - Сказки сутеева - Золотая коллекция Союзмультфильм",
-   "channel": "Союзмультфильм",
-   "channelId": "UCHS2LM1n3f5cyL-ebgkqyLw",
    "lang": "ru",
    "bands": [
     "3-5",

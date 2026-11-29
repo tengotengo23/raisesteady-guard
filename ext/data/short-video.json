@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "note": "Short-form video: blocked at every age, above the parent's Allow list (P2-294). Whole domains are short-video-only sites; paths are the short-video parts of larger sites. YouTube Shorts are handled in ext/background/guard.js (opened as normal videos, or blocked in curated mode).",
+  "domains": [
+    "tiktok.com",
+    "tiktokcdn.com",
+    "tiktokcdn-us.com",
+    "tiktokcdn-eu.com",
+    "tiktokv.com",
+    "ttwstatic.com",
+    "douyin.com",
+    "douyinpic.com",
+    "douyinvod.com",
+    "kuaishou.com",
+    "kwai.com",
+    "kwaicdn.com",
+    "likee.video",
+    "triller.co",
+    "snackvideo.com",
+    "clapperapp.com",
+    "mojapp.in",
+    "myjosh.in",
+    "chingari.io",
+    "loops.video",
+    "lemon8-app.com"
+  ],
+  "paths": [
+    "||instagram.com/reel",
+    "||facebook.com/reel",
+    "||vk.com/clips",
+    "||snapchat.com/spotlight",
+    "||dzen.ru/shorts",
+    "||rutube.ru/shorts"
+  ]
+}

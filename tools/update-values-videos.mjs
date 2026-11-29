@@ -47,8 +47,8 @@ export function dropReason(v, lang, age) {
   if (!(v.lengthSec >= 60 && v.lengthSec <= 3600)) return 'length';
   if ((v.views || 0) < (age === 'teen' && lang === 'en' ? TEEN_MIN_VIEWS : MIN_VIEWS[lang] || 20000)) return 'views';
   const text = `${v.title} ${v.channel || ''}`;
-  if (topics.matchTitle(text).hit || (v.desc && topics.matchTitle(v.desc).hit)) return 'topic';
   if (JUNK.test(text)) return 'junk';
+  if (topics.matchTitle(text).hit || (v.desc && topics.matchTitle(v.desc).hit)) return 'topic';
   if (RELIGIOUS.test(text)) return 'religious';
   if (DROPPED.test(v.channel || '')) return 'dropped channel';
   if (capsHeavy(v.title)) return 'caps';

@@ -15,7 +15,7 @@ data class AndroidApp(
 
 /**
  * The default level of each app (design 2.4), pure. Games and video start on Game time; social
- * apps start Blocked under their minimum age and on Game time from it; chat apps start Blocked
+ * and short-video apps start Blocked at every age (P2-294); chat apps start Blocked
  * under their minimum age and Allowed from it; bypass apps start Blocked at every age; any other
  * app in Android's game category starts on Game time; everything else, and YouTube Kids, stays
  * Allowed. "Under the minimum age" uses the band's lowest age, as the DNS filter (SocialAges).
@@ -32,7 +32,7 @@ class AppCatalog(apps: List<AndroidApp>, private val youtubeKids: String?) {
         val under = ageMin < (a.minAge ?: DEFAULT_MIN_AGE)
         return when (a.kind) {
             KIND_GAME, KIND_VIDEO -> Level.GAME_TIME
-            KIND_SOCIAL -> if (under) Level.BLOCKED else Level.GAME_TIME
+            KIND_SOCIAL -> Level.BLOCKED
             KIND_CHAT -> if (under) Level.BLOCKED else Level.ALLOWED
             KIND_BYPASS -> Level.BLOCKED
             else -> if (isGame) Level.GAME_TIME else Level.ALLOWED

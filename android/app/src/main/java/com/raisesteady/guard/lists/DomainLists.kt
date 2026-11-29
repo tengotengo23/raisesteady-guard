@@ -9,7 +9,10 @@ enum class Category(val id: Int) {
     ADULT(1), GAMBLING(2), BYPASS(3), SOCIAL(4), DOH(5),
 
     /** Sites mainly about the topic filter's subject (shared/topics.json "domains"). */
-    TOPIC(6);
+    TOPIC(6),
+
+    /** Short-form video sites (shared/short-video.json "domains"): blocked above the parent's Allow list. */
+    SHORT_VIDEO(7);
 
     companion object {
         fun of(id: Int): Category? = entries.firstOrNull { it.id == id }

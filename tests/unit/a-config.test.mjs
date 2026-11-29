@@ -15,8 +15,8 @@ test('band defaults match the brief table', () => {
     '3-5': [60, 30, '19:30', '07:00', 'strict', 'curated', 'block'],
     '6-8': [90, 45, '20:00', '07:00', 'strict', 'focus', 'block'],
     '9-12': [120, 60, '21:00', '07:00', 'strict', 'focus', 'block'],
-    '13-15': [120, 90, '22:00', '06:30', 'moderate', 'focus', 'feedfree'],
-    '16-17': [120, 90, '23:00', '06:30', 'moderate', 'focus', 'feedfree'],
+    '13-15': [120, 90, '22:00', '06:30', 'moderate', 'focus', 'block'], // P2-294: social blocked at every age
+    '16-17': [120, 90, '23:00', '06:30', 'moderate', 'focus', 'block'], // P2-294: social blocked at every age
   };
   for (const [id, [b, v, s, e, yt, mode, social]] of Object.entries(table)) {
     const c = resolveConfig({ bands, local: { ageBand: id } });
@@ -85,8 +85,17 @@ test('rulesets follow band and switches', () => {
   const young = wantedRulesets(resolveConfig({ bands, local: { ageBand: '6-8' } }));
   assert.equal(young.social, true); assert.equal(young.yt_strict, true); assert.equal(young.yt_moderate, false); assert.equal(young.ads, true);
   const teen = wantedRulesets(resolveConfig({ bands, local: { ageBand: '13-15', adblock: false } }));
-  assert.equal(teen.social, false); assert.equal(teen.yt_strict, false); assert.equal(teen.yt_moderate, true); assert.equal(teen.ads, false); assert.equal(teen.yt_ads, false);
+  // P2-294: social networks blocked at every age
+  assert.equal(teen.social, true);
+  assert.equal(teen.yt_strict, false); assert.equal(teen.yt_moderate, true); assert.equal(teen.ads, false); assert.equal(teen.yt_ads, false);
   assert.equal(teen.adult && teen.gambling && teen.bypass && teen.safesearch, true);
+  for (const id of ['3-5', '6-8', '9-12', '13-15', '16-17']) {
+    for (const adblock of [true, false]) assert.equal(wantedRulesets(resolveConfig({ bands, local: { ageBand: id, adblock } })).suggest, true, id);
+    for (const adblock of [true, false]) {
+      const w = wantedRulesets(resolveConfig({ bands, local: { ageBand: id, adblock } }));
+      assert.equal(w.social, true, id + ' social'); assert.equal(w.shortvideo, true, id + ' shortvideo');
+    }
+  }
 });
 
 test('dynamic rules: priorities and exclusions', () => {
@@ -103,6 +112,41 @@ test('dynamic rules: priorities and exclusions', () => {
   assert.equal(by[RULE_ID.blockMain].action.redirect.extensionPath, '/pages/blocked.html?reason=parent');
   assert.equal(by[RULE_ID.videoMain].action.redirect.extensionPath, '/pages/blocked.html?reason=video');
   assert.equal(new Set(r.map((x) => x.id)).size, r.length, 'unique ids');
+});
+
+test('YouTube Shorts addresses (P2-294): watch page or block page, above Allow and learning paths, below bedtime', () => {
+  assert.ok(!buildRules({}).some((x) => x.id === RULE_ID.shorts), 'no rule without the shorts setting');
+  const learningPaths = [{ host: 'youtube.com', path: '/shorts/' }];
+  const w = buildRules({ shorts: 'watch', bedtime: true, homework: true, allow: ['youtube.com'], learningPaths });
+  const by = Object.fromEntries(w.map((x) => [x.id, x]));
+  const sh = by[RULE_ID.shorts];
+  assert.equal(sh.priority, 270);
+  assert.ok(sh.priority > by[RULE_ID.allow].priority, 'the parent allowing youtube.com does not bring Shorts back');
+  assert.ok(sh.priority > by[RULE_ID.learnPath].priority, 'a learning path does not bring Shorts back');
+  assert.ok(sh.priority > by[RULE_ID.homework].priority);
+  assert.ok(sh.priority < by[RULE_ID.bedtime].priority, 'bedtime still wins');
+  assert.deepEqual(sh.condition.resourceTypes, ['main_frame']);
+  assert.equal(sh.action.redirect.regexSubstitution, 'https://www.youtube.com/watch?v=\\1');
+  const re = new RegExp(sh.condition.regexFilter);
+  assert.ok(!/\{\d/.test(sh.condition.regexFilter), 'no counted repeats: Chrome skips a regex over 2KB compiled, and one bad rule rejects the whole dynamic batch');
+  const sub = (u) => u.replace(re, 'https://www.youtube.com/watch?v=$1');
+  assert.equal(sub('https://www.youtube.com/shorts/abcDEF12_-x'), 'https://www.youtube.com/watch?v=abcDEF12_-x');
+  assert.equal(sub('https://m.youtube.com/shorts/abcDEF12_-x?feature=share'), 'https://www.youtube.com/watch?v=abcDEF12_-x');
+  // false positives: ordinary pages that only look alike stay untouched
+  for (const u of ['https://www.youtube.com/watch?v=abcDEF12_-x', 'https://www.youtube.com/@maker/videos', 'https://www.youtube.com/results?search_query=shorts',
+    'https://www.youtube.com/@shorts', 'https://notyoutube.com/shorts/abcDEF12_-x', 'https://www.youtube.com.example/shorts/abcDEF12_-x', 'https://www.youtube.com/shortsabcDEF12_-x']) {
+    assert.ok(!re.test(u), u);
+  }
+  const b = buildRules({ shorts: 'block' }).find((x) => x.id === RULE_ID.shorts);
+  assert.equal(b.priority, 270);
+  assert.equal(b.action.redirect.extensionPath, '/pages/blocked.html?reason=shorts');
+  assert.ok(new RegExp(b.condition.regexFilter).test('https://www.youtube.com/shorts/abcDEF12_-x'));
+  assert.ok(!new RegExp(b.condition.regexFilter).test('https://www.youtube.com/watch?v=abcDEF12_-x'));
+  // open tabs mirror the block rule
+  assert.equal(reasonFor('youtube.com', { shorts: 'block', allow: ['youtube.com'] }, 'https://www.youtube.com/shorts/abcDEF12_-x'), 'shorts');
+  assert.equal(reasonFor('youtube.com', { shorts: 'block' }, 'https://www.youtube.com/watch?v=abcDEF12_-x'), null);
+  assert.equal(reasonFor('youtube.com', { shorts: 'block', bedtime: true }, 'https://www.youtube.com/shorts/abcDEF12_-x'), 'bedtime');
+  assert.equal(new Set(w.map((x) => x.id)).size, w.length, 'unique ids');
 });
 
 test('open tabs: reason for a host mirrors the rules', () => {
@@ -208,4 +252,15 @@ test('while the first-run setup waits: no bedtime, no break reminder, a whole da
   const done = resolveConfig({ bands, managed: { ...managed, ageBand: '9-12' }, agent: { band: '9-12', limits: { browseMin: 120, videoMin: 60 }, bedtime: { start: '21:00', end: '07:00' } } });
   assert.equal(done.band.breakEveryMin, bandById(bands, '9-12').breakEveryMin);
   assert.deepEqual(done.bedtime, { start: '21:00', end: '07:00' });
+});
+
+test('lists (P2-294 review): Lemon8 is short video, Imgur is social, both in the shared lists, the extension copies and the rulesets', () => {
+  const j = (p) => JSON.parse(readFileSync(new URL('../../' + p, import.meta.url), 'utf8'));
+  const ruleDomains = (p) => j(p).flatMap((r) => r.condition.requestDomains || []);
+  for (const dir of ['shared', 'ext/data']) {
+    assert.ok(j(dir + '/short-video.json').domains.includes('lemon8-app.com'), dir + ' short-video: lemon8');
+    assert.ok(j(dir + '/social-domains.json').feeds.some((f) => f.domain === 'imgur.com'), dir + ' social: imgur');
+  }
+  assert.ok(ruleDomains('ext/rules/shortvideo.json').includes('lemon8-app.com'), 'shortvideo ruleset: lemon8');
+  assert.ok(ruleDomains('ext/rules/social.json').includes('imgur.com'), 'social ruleset: imgur');
 });

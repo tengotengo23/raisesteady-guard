@@ -24,7 +24,7 @@ import java.io.File
  *
  * lists.bin (big-endian): "RSGL", int version (1), int category count, then per category:
  * int id, int count, count x long (sorted, unique FNV-1a 64 hashes of lower-case domains).
- * Ids: adult 1, gambling 2, bypass 3, social 4, doh 5, topic 6.
+ * Ids: adult 1, gambling 2, bypass 3, social 4, doh 5, topic 6, short video 7.
  */
 abstract class SharedDataTask : DefaultTask() {
     /** kidguard/ (the folder above kidguard/android). */
@@ -58,6 +58,9 @@ abstract class SharedDataTask : DefaultTask() {
         categories[DOH] = (doh["domains"] as List<*>).map { norm(it as String) }.toSortedSet()
         val topics = json(root.resolve("shared/topics.json")) as Map<*, *>
         categories[TOPIC] = (topics["domains"] as List<*>).map { norm(it as String) }.toSortedSet()
+        // Short-form video sites: their own list, so the filter can block them above the parent's Allow list.
+        val shortVideo = json(root.resolve("shared/short-video.json")) as Map<*, *>
+        categories[SHORT_VIDEO] = (shortVideo["domains"] as List<*>).map { norm(it as String) }.toSortedSet()
 
         // Social: the ruleset holds the feeds and their asset domains; the feeds also carry a minimum age.
         val feeds = (json(root.resolve("shared/social-domains.json")) as Map<*, *>)["feeds"] as List<*>
@@ -121,6 +124,7 @@ abstract class SharedDataTask : DefaultTask() {
         const val SOCIAL = 4
         const val DOH = 5
         const val TOPIC = 6
+        const val SHORT_VIDEO = 7
         private const val FOOBAR = -0x7a6bbe8e08c69818L // 0x85944171f73967e8, the FNV-1a 64 test vector
 
         val RULE_CATEGORIES = listOf(1 to "adult", 2 to "gambling", 3 to "bypass", SOCIAL to "social")
@@ -139,7 +143,7 @@ abstract class SharedDataTask : DefaultTask() {
 
         /** Every file the task reads. */
         val INPUTS: List<String> = COPIED + RULE_CATEGORIES.map { "ext/rules/${it.second}.json" } +
-            listOf("shared/doh.json", "shared/social-domains.json")
+            listOf("shared/doh.json", "shared/social-domains.json", "shared/short-video.json")
     }
 }
 

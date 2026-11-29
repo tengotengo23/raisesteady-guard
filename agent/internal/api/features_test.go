@@ -353,3 +353,60 @@ func TestTopicFilterSwitch(t *testing.T) {
 		t.Fatalf("topic count: %+v", rep)
 	}
 }
+
+// P2-294: one switch per topic. Old config files load with every switch on; the parent page shows
+// five checked boxes in en, ka and ru; an unchecked box turns only that topic off in the state;
+// the whole filter off turns every topic off.
+func TestTopicCategorySwitches(t *testing.T) {
+	r := newRig(t)
+	st := decodeState(t, r.do(req{path: "/v1/state", token: tokA}))
+	if len(st.Cats) != len(core.CatKeys) {
+		t.Fatalf("state cats: %v", st.Cats)
+	}
+	for _, k := range core.CatKeys {
+		if !st.Cats[k] {
+			t.Errorf("state: %s should be on by default", k)
+		}
+	}
+	b := &browser{r: r, t: t, cookies: map[string]*http.Cookie{}}
+	b.login("2468")
+	page := b.send("GET", "/parent?lang=en", nil, "").Body.String()
+	for _, want := range []string{`name="cat_identity" checked`, `name="cat_violence" checked`, `name="cat_origins" checked`, `name="cat_occult" checked`, `name="cat_bait" checked`,
+		"Sexual orientation and gender identity", "Violence, horror and fighting", "Evolution and the Big Bang", "Yoga, horoscopes, tarot, witchcraft and Halloween", "Pranks, conspiracies, brain-rot and dangerous challenges", "Topics to block"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if ka := b.send("GET", "/parent?lang=ka", nil, "").Body.String(); !strings.Contains(ka, "ევოლუცია და დიდი აფეთქება") || !strings.Contains(ka, "დასაბლოკი თემები") {
+		t.Error("Georgian labels")
+	}
+	if ru := b.send("GET", "/parent?lang=ru", nil, "").Body.String(); !strings.Contains(ru, "Эволюция и Большой взрыв") || !strings.Contains(ru, "Темы для блокировки") {
+		t.Error("Russian labels")
+	}
+	form := url.Values{"a": {"0"}, "band": {"9-12"}, "browseMin": {"90"}, "videoMin": {"45"}, "bedStart": {"20:00"}, "bedEnd": {"07:00"}, "focusMode": {"on"}, "familyDns": {"on"},
+		"topics": {"on"}, "cat_identity": {"on"}, "cat_violence": {"on"}, "cat_occult": {"on"}, "cat_bait": {"on"}}
+	form.Set("csrf", b.csrf())
+	if loc := b.send("POST", "/parent/save", form, self).Header().Get("Location"); !strings.Contains(loc, "ok=saved") {
+		t.Fatal(loc)
+	}
+	a := r.cfg.Accounts[0]
+	if a.TopicsOff || !a.CatsOff["origins"] || len(a.CatsOff) != 1 {
+		t.Fatalf("only origins should be off: %+v %v", a.CatsOff, a.TopicsOff)
+	}
+	st = decodeState(t, r.do(req{path: "/v1/state", token: tokA}))
+	if !st.Topics || st.Cats["origins"] || !st.Cats["identity"] || !st.Cats["violence"] || !st.Cats["occult"] || !st.Cats["bait"] {
+		t.Fatalf("state after one switch off: %v %v", st.Topics, st.Cats)
+	}
+	if page := b.send("GET", "/parent?lang=en", nil, "").Body.String(); strings.Contains(page, `name="cat_origins" checked`) || !strings.Contains(page, `name="cat_bait" checked`) {
+		t.Error("page should show origins unchecked and bait checked")
+	}
+	form.Del("topics")
+	form.Set("csrf", b.csrf())
+	b.send("POST", "/parent/save", form, self)
+	st = decodeState(t, r.do(req{path: "/v1/state", token: tokA}))
+	for _, k := range core.CatKeys {
+		if st.Cats[k] {
+			t.Errorf("filter off: %s should be off", k)
+		}
+	}
+}

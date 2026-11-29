@@ -78,7 +78,7 @@ func TestBuildChromiumPoliciesPerBand(t *testing.T) {
 		for _, b := range []string{`Software\Policies\Google\Chrome`, `Software\Policies\BraveSoftware\Brave`, `Software\Policies\Microsoft\Edge`} {
 			want := map[string]Value{
 				"IncognitoModeAvailability": DW(1), "BrowserGuestModeEnabled": DW(0), "BrowserAddPersonEnabled": DW(0),
-				"ForceGoogleSafeSearch": DW(1), "ForceYouTubeRestrict": DW(tc.yt), "DnsOverHttpsMode": Str("secure"),
+				"ForceGoogleSafeSearch": DW(1), "SearchSuggestEnabled": DW(0), "ForceYouTubeRestrict": DW(tc.yt), "DnsOverHttpsMode": Str("secure"),
 				"DnsOverHttpsTemplates": Str(core.DoHTemplate), "SafeBrowsingProtectionLevel": DW(2), "DownloadRestrictions": DW(1),
 				"AllowDeletingBrowserHistory": DW(0), "DeveloperToolsAvailability": DW(devtools), "DefaultPopupsSetting": DW(2),
 				"DefaultNotificationsSetting": DW(2), "ExtensionDeveloperModeSettings": DW(1),
@@ -88,6 +88,9 @@ func TestBuildChromiumPoliciesPerBand(t *testing.T) {
 				for _, n := range []string{"IncognitoModeAvailability", "BrowserAddPersonEnabled", "SafeBrowsingProtectionLevel"} {
 					delete(want, n)
 				}
+				want["AddressBarTrendingSuggestEnabled"] = DW(0)
+			} else if _, ok := find(es, b, "AddressBarTrendingSuggestEnabled"); ok {
+				t.Errorf("%s %s: AddressBarTrendingSuggestEnabled is an Edge policy only", tc.band, b)
 			}
 			for n, v := range want {
 				e, ok := find(es, b, n)
@@ -204,6 +207,25 @@ func TestBuildFirefox(t *testing.T) {
 	}
 	if es2["*"]["installation_mode"] != "blocked" || es2["guard@raisesteady.com"]["installation_mode"] != "force_installed" || es2["guard@raisesteady.com"]["install_url"] != core.DefaultFirefoxXPI {
 		t.Errorf("ExtensionSettings = %v", es2)
+	}
+	// No engine suggestions in Firefox's address bar, on every band.
+	for _, band := range []string{"3-5", "6-8", "9-12", "13-15", "16-17"} {
+		bc := testCfg(d, band)
+		if e, ok := find(Build(Inputs{Cfg: bc, Data: d}, targetsFor(bc)), k, "SearchSuggestEnabled"); !ok || !e.Val.Equal(DW(0)) {
+			t.Errorf("%s Firefox SearchSuggestEnabled = %+v (found %v), want 0", band, e.Val, ok)
+		}
+		// Firefox Suggest (web and sponsored suggestions apart from the engine): off and locked.
+		for n, v := range map[string]Value{"WebSuggestions": DW(0), "SponsoredSuggestions": DW(0), "ImproveSuggest": DW(0), "Locked": DW(1)} {
+			if e, ok := find(Build(Inputs{Cfg: bc, Data: d}, targetsFor(bc)), k+`\FirefoxSuggest`, n); !ok || !e.Val.Equal(v) {
+				t.Errorf("%s Firefox FirefoxSuggest %s = %+v (found %v), want %+v", band, n, e.Val, ok, v)
+			}
+		}
+		// New tab page: no sponsored shortcuts or stories, locked.
+		for n, v := range map[string]Value{"SponsoredTopSites": DW(0), "SponsoredStories": DW(0), "SponsoredPocket": DW(0), "Locked": DW(1)} {
+			if e, ok := find(Build(Inputs{Cfg: bc, Data: d}, targetsFor(bc)), k+`\FirefoxHome`, n); !ok || !e.Val.Equal(v) {
+				t.Errorf("%s Firefox FirefoxHome %s = %+v (found %v), want %+v", band, n, e.Val, ok, v)
+			}
+		}
 	}
 	for _, c := range []struct{ key, name string }{
 		{k, "DisablePrivateBrowsing"}, {k, "DisableDeveloperTools"}, {k, "BlockAboutConfig"}, {k, "DisableSafeMode"},

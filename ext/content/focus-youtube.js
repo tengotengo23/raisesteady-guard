@@ -2,8 +2,8 @@
 // YouTube's single-page navigation. With focus mode on:
 //  - the home page (and trending/explore/gaming) shows only a large search box and the curated videos;
 //  - Shorts are gone everywhere (shelves, tabs, nav entries); a /shorts/<id> address opens as a normal
-//    watch page, or the block page for the 3-5 band;
-//  - the watch page has no related-videos column, no end-screen suggestions, autoplay off, and under 13 no comments;
+//    watch page, or the block page for the 3-5 band. P2-294: this part runs with focus mode off too (class kg-ns);
+//  - the watch page shows our own fixed side column (reviewed videos only) in place of the related videos, no end-screen suggestions, autoplay off, and under 13 no comments;
 //  - band youtubeMode "curated" (3-5): search results show only the curated channels, with one plain line saying so.
 // Hiding is CSS first (injected now, before YouTube paints), then our panel. Our notes sit in the page flow,
 // under the thing they belong to; nothing is drawn on top of YouTube's text.
@@ -52,12 +52,12 @@
   de.setAttribute('data-kg-yt', '');
   const api = globalThis.browser ?? globalThis.chrome;
   const MOBILE = /^m\./.test(location.hostname);
-  const HOST_ID = 'kg-yt-home', NOTE_ID = 'kg-yt-note', COM_ID = 'kg-yt-com';
+  const HOST_ID = 'kg-yt-home', NOTE_ID = 'kg-yt-note', COM_ID = 'kg-yt-com', SIDE_ID = 'kg-yt-side';
   const ID_RE = /^[\w-]{11}$/;
   const EN = {
     ytSearchLabel: 'Search YouTube', ytSearchPlaceholder: 'Search for a video', ytSearchBtn: 'Search',
     ytCuratedNote: 'Search shows videos only from the channels picked for your age.', ytCuratedNone: 'No videos from the picked channels match this search. Try another word.',
-    ytVideosTitle: 'Videos for you', ytVideosFrom: 'Picked for children of your age. New stories every day.', ytCommentsOff: 'Comments are switched off.',
+    ytVideosTitle: 'Videos for you', ytVideosFrom: 'Picked for children of your age. New stories every day.', ytCommentsOff: 'Comments are switched off.', ytSideTitle: 'More videos for you',
     gridLabel: 'Videos picked for you', cardLabel: '{title}, from {channel}', gridEmpty: 'New videos are on their way. Please look again a little later.',
     gridOffline: "The videos need the internet. They'll come back when you're online.", gridSaved: 'Showing saved videos.',
   };
@@ -72,7 +72,7 @@
   let topics = null, topicsAllowYt = false;
   const loadTopics = (v) => {
     try {
-      topics = v && v.on && v.data && globalThis.KGTopics ? globalThis.KGTopics.create(v.data) : null;
+      topics = v && v.on && v.data && globalThis.KGTopics ? globalThis.KGTopics.create(v.data, { cats: v.cats }) : null;
       topicsAllowYt = !!(v && Array.isArray(v.allow) && v.allow.some((d) => d === 'youtube.com' || /\.youtube\.com$/.test(String(d))));
     } catch { topics = null; }
   };
@@ -149,20 +149,22 @@ html.kg-f.kg-feed ytm-browse > :not(#${HOST_ID}),
 html.kg-f.kg-feed ytm-rich-grid-renderer,
 html.kg-f.kg-feed ytm-feed-filter-chip-bar-renderer,
 html.kg-f.kg-feed ytd-feed-filter-chip-bar-renderer { display: none !important; }
-html.kg-f ytd-reel-shelf-renderer, html.kg-f ytm-reel-shelf-renderer,
-html.kg-f ytd-rich-shelf-renderer[is-shorts], html.kg-f ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
-html.kg-f ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2),
-html.kg-f ytm-shorts-lockup-view-model, html.kg-f ytm-shorts-lockup-view-model-v2,
-html.kg-f grid-shelf-view-model:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ${SHORTS_LINK}),
-html.kg-f ytd-guide-entry-renderer:has(a[title="Shorts"], a[href^="/shorts"]),
-html.kg-f ytd-mini-guide-entry-renderer:has(a[title="Shorts"], a[href^="/shorts"]), html.kg-f ytd-mini-guide-entry-renderer[aria-label="Shorts"],
-html.kg-f ytm-pivot-bar-item-renderer:has(.pivot-shorts, [class*="pivot-shorts"]),
-html.kg-f ytd-video-renderer:has(${SHORTS_LINK}), html.kg-f ytd-rich-item-renderer:has(${SHORTS_LINK}),
-html.kg-f ytd-grid-video-renderer:has(${SHORTS_LINK}), html.kg-f ytd-compact-video-renderer:has(${SHORTS_LINK}),
-html.kg-f yt-lockup-view-model:has(${SHORTS_LINK}), html.kg-f ytm-video-with-context-renderer:has(${SHORTS_LINK}),
-html.kg-f yt-tab-shape[tab-title="Shorts"], html.kg-f [data-kg-shorts] { display: none !important; }
+html.kg-ns ytd-reel-shelf-renderer, html.kg-ns ytm-reel-shelf-renderer,
+html.kg-ns ytd-rich-shelf-renderer[is-shorts], html.kg-ns ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
+html.kg-ns ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2),
+html.kg-ns ytm-shorts-lockup-view-model, html.kg-ns ytm-shorts-lockup-view-model-v2,
+html.kg-ns grid-shelf-view-model:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ${SHORTS_LINK}),
+html.kg-ns ytd-guide-entry-renderer:has(a[title="Shorts"], a[href^="/shorts"]),
+html.kg-ns ytd-mini-guide-entry-renderer:has(a[title="Shorts"], a[href^="/shorts"]), html.kg-ns ytd-mini-guide-entry-renderer[aria-label="Shorts"],
+html.kg-ns ytm-pivot-bar-item-renderer:has(.pivot-shorts, [class*="pivot-shorts"]),
+html.kg-ns ytd-video-renderer:has(${SHORTS_LINK}), html.kg-ns ytd-rich-item-renderer:has(${SHORTS_LINK}),
+html.kg-ns ytd-grid-video-renderer:has(${SHORTS_LINK}), html.kg-ns ytd-compact-video-renderer:has(${SHORTS_LINK}),
+html.kg-ns yt-lockup-view-model:has(${SHORTS_LINK}), html.kg-ns ytm-video-with-context-renderer:has(${SHORTS_LINK}),
+html.kg-ns yt-tab-shape[tab-title="Shorts"], html.kg-ns [data-kg-shorts] { display: none !important; }
 html.kg-f.kg-watch #related, html.kg-f.kg-watch ytd-watch-next-secondary-results-renderer,
 html.kg-f.kg-watch ytm-item-section-renderer[section-identifier="related-items"] { display: none !important; }
+#kg-yt-side { display: none !important; }
+html.kg-f.kg-watch #kg-yt-side { display: block !important; }
 /* P2-175: never the player itself. In full screen YouTube puts state classes such as ytp-fullscreen-grid-peeking
    and ytp-fullscreen-grid-active on #movie_player; hiding by those classes hid the whole player (black screen). */
 html.kg-f :is(.html5-endscreen, .ytp-endscreen-content, .ytp-ce-element, .ytp-endscreen-previous, .ytp-endscreen-next,
@@ -188,6 +190,7 @@ html[dark] #${NOTE_ID}, html[dark] #${COM_ID} { background: #2e2a4f; color: #f2f
   style.id = 'kg-yt-css';
   style.textContent = CSS;
   (document.head || de).appendChild(style);
+  de.classList.add('kg-ns'); // Shorts hidden at every setting (P2-294)
 
     const setClass = (c, on) => de.classList.toggle(c, !!on);
 
@@ -388,12 +391,73 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (!ok) noneTimer = setTimeout(() => { if (de.classList.contains('kg-cur') && !document.querySelector('[data-kg-ok]')) note.textContent = `${t('ytCuratedNote')} ${t('ytCuratedNone')}`; }, 2500);
   }
 
+  // ---- 4b. the watch page's side column: our own fixed list in place of YouTube's related videos ----
+  // Only reviewed videos (picked channels and approved videos, from the background's allow-list); never YouTube's
+  // suggestions. 8 to 12 cards, no endless scrolling, nothing plays by itself.
+  const SIDE_CSS = `
+.p.side { max-width: none; margin: 0 0 16px; padding: 0; animation: kg-fade 220ms cubic-bezier(.2,.7,.2,1) both; }
+.side h2 { margin: 0 0 10px; font-size: 1.125em; }
+.side ul { grid-template-columns: 1fr; gap: 10px; margin: 0; }
+.side a.card { flex-direction: row; align-items: flex-start; gap: 10px; padding: 0; }
+.side img { flex: 0 0 42%; width: 42%; max-width: 168px; border-radius: 12px 0 0 12px; }
+.side .tx { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 6px 8px 6px 0; }
+.side .ti, .side .ch { padding: 0; }
+.side .ti { -webkit-line-clamp: 3; font-size: .9375em; }
+.side .ch { font-size: .875em; }
+@media (prefers-reduced-motion: reduce) { .p.side { animation-name: kg-fade; } }`;
+  let sideHost = null, sideShadow = null, sideFor = '';
+  function dropSide() { if (sideHost) sideHost.remove(); sideFor = ''; }
+  function currentVideo() { try { const v = new URL(location.href).searchParams.get('v'); return ID_RE.test(v || '') ? v : ''; } catch { return ''; } }
+  function placeSide() {
+    const rel = MOBILE
+      ? document.querySelector('ytm-item-section-renderer[section-identifier="related-items"]')
+      : document.querySelector('ytd-watch-flexy #related');
+    const parent = rel ? rel.parentElement : MOBILE ? null : document.querySelector('ytd-watch-flexy #secondary-inner, ytd-watch-flexy #secondary');
+    if (!parent) return;
+    if (!sideHost) {
+      sideHost = document.createElement('div');
+      sideHost.id = SIDE_ID;
+      sideShadow = sideHost.attachShadow({ mode: 'open' });
+      for (const ev of ['keydown', 'keypress', 'keyup']) sideShadow.addEventListener(ev, (e) => e.stopPropagation());
+    }
+    if (rel) { if (rel.previousElementSibling !== sideHost) rel.before(sideHost); }
+    else if (sideHost.parentElement !== parent || parent.firstElementChild !== sideHost) parent.prepend(sideHost);
+    sideHost.classList.toggle('dark', de.hasAttribute('dark') || (MOBILE && matchMedia('(prefers-color-scheme: dark)').matches));
+    loadSide();
+  }
+  async function loadSide() {
+    const v = currentVideo();
+    const key = `${v}|${st.ageBand}|${st.lang}|${strings ? 1 : 0}`;
+    if (!sideShadow || sideFor === key) return;
+    sideFor = key;
+    const res = await ask({ type: 'kg:focus:side', ageBand: st.ageBand || undefined, lang: st.lang, exclude: v ? [v] : [] });
+    if (sideFor !== key || !sideHost) return;
+    const vids = (res && Array.isArray(res.videos) ? res.videos : [])
+      .filter((x) => x && ID_RE.test(x.id) && x.id !== v && typeof x.title === 'string' && !topicHit(`${x.title} ${x.channel || ''}`)).slice(0, 12);
+    if (!res) sideFor = ''; // background not ready: try again on the next pass
+    const css = h('style'); css.textContent = PANEL_CSS + SIDE_CSS;
+    if (!vids.length) { sideShadow.replaceChildren(css); return; }
+    const wrap = h('section', { class: 'p side', 'aria-labelledby': 'kgs' });
+    const ul = h('ul', { 'aria-labelledby': 'kgs' });
+    for (const x of vids) {
+      const a = h('a', { class: 'card', href: `/watch?v=${x.id}`, 'aria-label': t('cardLabel', { title: x.title, channel: x.channel || '' }) });
+      const img = h('img', { src: `https://i.ytimg.com/vi/${x.id}/mqdefault.jpg`, alt: '', loading: 'lazy', decoding: 'async', width: '168', height: '94' });
+      img.addEventListener('error', () => img.removeAttribute('src'), { once: true });
+      const tx = h('span', { class: 'tx' }); tx.append(h('span', { class: 'ti' }, x.title), h('span', { class: 'ch' }, x.channel || ''));
+      a.append(img, tx);
+      const li = h('li'); li.append(a); ul.append(li);
+    }
+    wrap.append(h('h2', { id: 'kgs' }, t('ytSideTitle')), ul);
+    sideShadow.replaceChildren(css, wrap);
+  }
+
   // ---- 5. watch page ----
   function watchPage() {
     const b = document.querySelector('.ytp-autonav-toggle-button[aria-checked="true"]');
     if (b) b.click();
     const mb = document.querySelector('.ytm-autonav-toggle-button-container [aria-pressed="true"]');
     if (mb) mb.click();
+    placeSide();
     if (st.kids) {
       const com = document.querySelector('ytd-watch-flexy ytd-comments#comments') || document.querySelector('ytm-comments-entry-point-header-renderer');
       if (com && com.parentElement) {
@@ -459,12 +523,13 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     setClass('kg-watch', /^\/watch/.test(p));
     setClass('kg-nocom', on && st.kids);
     setClass('kg-cur', on && st.youtubeMode === 'curated' && /^\/results/.test(p));
-    if (!on) { setClass('kg-hold', false); return; }
     const sh = shortsTarget(location);
     if (sh) {
       if (known) leaveShorts(sh); else setClass('kg-hold', true);
       return;
     }
+    if (!on || !/^\/watch/.test(p)) dropSide();
+    if (!on) { setClass('kg-hold', false); sweepShortsText(); return; }
     const curatedWatchPage = st.youtubeMode === 'curated' && /^\/watch/.test(p);
     if (!curatedWatchPage) { setClass('kg-hold', false); watchCheck = null; }
     if (kind) placePanel(kind);
@@ -478,9 +543,9 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
   const schedule = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; try { route(); } catch { /* keep YouTube usable */ } }, 200); };
   const onUrl = () => { if (location.href !== lastUrl) { lastUrl = location.href; try { route(); } catch { /* ignore */ } } };
 
-  // Links to Shorts open as normal videos (or nothing, for 3-5) before YouTube's router sees the click.
+  // Links to Shorts open as normal videos (or the block page, for 3-5) before YouTube's router sees the click.
   document.addEventListener('click', (e) => {
-    if (st.focusMode === false || e.button !== 0) return;
+    if (e.button !== 0) return; // Shorts links at every setting (P2-294)
     const a = e.target && e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     let u; try { u = new URL(a.href, location.href); } catch { return; }

@@ -92,7 +92,14 @@
       <h2 data-i18n="switchesTitle"></h2>
       <label class="kg-check"><input id="focusMode" type="checkbox"><span data-i18n="focusLabel"></span></label>
       <label class="kg-check"><input id="adblock" type="checkbox"><span data-i18n="adsLabel"></span></label>
-      <label class="kg-check"><input id="topics" type="checkbox" aria-describedby="topicsHint"><span data-i18n="topicsLabel"></span></label>
+      <fieldset class="kg-cats" aria-describedby="topicsHint">
+        <legend data-i18n="topicsLabel"></legend>
+        <label class="kg-check"><input id="cat-identity" type="checkbox"><span data-i18n="catIdentity"></span></label>
+        <label class="kg-check"><input id="cat-violence" type="checkbox"><span data-i18n="catViolence"></span></label>
+        <label class="kg-check"><input id="cat-origins" type="checkbox"><span data-i18n="catOrigins"></span></label>
+        <label class="kg-check"><input id="cat-occult" type="checkbox"><span data-i18n="catOccult"></span></label>
+        <label class="kg-check"><input id="cat-bait" type="checkbox"><span data-i18n="catBait"></span></label>
+      </fieldset>
       <p id="topicsHint" class="kg-muted" data-i18n="topicsHint"></p>
       <label id="newsSetupRow" class="kg-check" hidden><input id="newsSetup" type="checkbox" checked><span data-i18n="newsSetup"></span></label>
     </section>

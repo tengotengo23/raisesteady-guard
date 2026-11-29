@@ -196,6 +196,43 @@ export function interleave(channelVids, valuesVids, limit) {
   return out;
 }
 
+// ---- the watch page's side column (P2-294) ----
+export const SIDE_MIN = 8, SIDE_MAX = 12;
+/**
+ * The fixed list beside a video: only reviewed videos (the picked channels' videos, from feeds or the built-in list,
+ * and the approved values videos). Never anything YouTube suggests. Same day, band and language, same list; the
+ * video being watched (and any id in exclude) is left out; 8 to 12 videos, one channel at a time. Pure.
+ * lists: mergeLists() output; values: the values pool; returns [{ id, title, channel }].
+ */
+export function sideColumn(lists, values, { band, lang = 'en', day = '', n = 10, exclude = [], topics = null } = {}) {
+  const size = Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.floor(Number(n)) || 10));
+  const ex = new Set((Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === 'string' && ID_RE.test(id)));
+  const shuffle = (list, seed) => {
+    const a = [...list].sort((x, y) => (String(x.key) < String(y.key) ? -1 : 1)), rnd = seeded(seed);
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const base = `${day}|${band}|${lang}`;
+  const queues = (Array.isArray(lists) ? lists : []).map((l) => ({
+    key: l && l.channelId, lang: (l && l.lang) || 'en',
+    videos: shuffle(((l && l.videos) || []).filter((v) => v && ID_RE.test(v.id) && typeof v.title === 'string' && !ex.has(v.id) && !unwanted(topics, v))
+      .map((v) => ({ ...v, key: v.id })), `${base}|${l && l.channelId}`),
+  })).filter((q) => q.videos.length);
+  const order = [...shuffle(queues.filter((q) => q.lang === lang), `${base}|own`), ...shuffle(queues.filter((q) => q.lang !== lang), `${base}|other`)];
+  const chan = [], seen = new Set();
+  for (let round = 0; chan.length < size && order.some((q) => q.videos.length); round++) {
+    for (const q of order) {
+      if (chan.length >= size) break;
+      const v = q.videos.shift();
+      if (v && !seen.has(v.id)) { seen.add(v.id); chan.push({ id: v.id, title: String(v.title).slice(0, 200), channel: String(v.channel || '').slice(0, 100) }); }
+    }
+  }
+  const wantVals = Math.max(Math.ceil(size / 3), size - chan.length);
+  const vals = valuesPicks(values, { band, lang, day: `side|${day}`, n: size, exclude: [...ex, ...seen], topics })
+    .map((v) => ({ id: v.id, title: v.title, channel: v.channel }));
+  return interleave(chan.slice(0, size - Math.min(wantVals, vals.length)), vals.slice(0, wantVals), size);
+}
+
 /** The curated channels for an age band and language: the language's own channels plus English ones. */
 export function channelsFor(channels, ageBand, lang) {
   const langs = new Set([lang, 'en']);
@@ -365,6 +402,21 @@ export function initVideos(ctx) {
     return { videos, offline: !videos.length && !online, stale: !anyFresh, saved };
   }
 
+  // The side column answers at once from what is cached or built in; stale feeds refresh in the background.
+  async function sideFor({ ageBand, lang = 'en', exclude = [] } = {}) {
+    await loadData();
+    const cfg = ctx.getConfig();
+    const band = typeof ageBand === 'string' && ageBand ? ageBand : (cfg && cfg.ageBand) || '9-12';
+    const l = String(lang || 'en');
+    const list = channelsFor(channels, band, l);
+    const now = Date.now();
+    const stale = list.filter((c) => !fresh(feeds[c.id], now) && retryable(feeds[c.id], now));
+    if (stale.length) pool(stale, CONCURRENCY, SPACING_MS, (c) => fetchChannel(c.id)).catch(() => {});
+    const filter = typeof ctx.feedTopics === 'function' ? ctx.feedTopics() : typeof ctx.topics === 'function' ? ctx.topics() : null;
+    const ex = (Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === 'string' && ID_RE.test(id)).slice(0, 5);
+    return { videos: sideColumn(mergeLists(list, feeds, builtin, filter), values, { band, lang: l, day: localDay(now), n: 10, exclude: ex, topics: filter }) };
+  }
+
   async function strings(lang) {
     const l = ['en', 'ka', 'ru', 'es', 'zh'].includes(lang) ? lang : 'en';
     if (i18nCache.has(l)) return i18nCache.get(l);
@@ -397,6 +449,7 @@ export function initVideos(ctx) {
       await whenReady();
       switch (msg.type) {
         case 'kg:focus:videos': return videosFor(msg);
+        case 'kg:focus:side': return sideFor(msg);
         case 'kg:focus:channels': {
           await loadData();
           const band = String(msg.ageBand || (ctx.getConfig() || {}).ageBand || '');

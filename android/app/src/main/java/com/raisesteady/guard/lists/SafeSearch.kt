@@ -27,6 +27,19 @@ object SafeSearch {
         "www.youtube.com", "m.youtube.com", "youtubei.googleapis.com", "youtube.googleapis.com", "www.youtube-nocookie.com",
     )
 
+    /**
+     * Hosts that only serve search suggestions while typing (P2-282): blocked for every band, so the
+     * suggestions cannot show unfiltered words. As ext/rules/suggest.json; suggestions that Google,
+     * Bing and DuckDuckGo serve from the search host itself stay to the extension and browser policy.
+     */
+    private val suggest = setOf(
+        "suggestqueries.google.com", "suggestqueries-clients6.youtube.com", "api.bing.com", "ac.ecosia.org",
+    )
+    private val yandexSuggest = Regex("^suggest\\.yandex\\.[a-z]{2,3}(\\.[a-z]{2})?$")
+
+    /** True when [name] (lower case, no trailing dot) is a search-suggestion host. */
+    fun isSuggestHost(name: String): Boolean = name in suggest || yandexSuggest.matches(name)
+
     /** The safe host for [name] (lower case, no trailing dot), or null when [name] is not a search host. */
     fun target(name: String, mode: YouTubeMode): String? = when {
         name in youtube -> if (mode == YouTubeMode.STRICT) YOUTUBE_STRICT else YOUTUBE_MODERATE

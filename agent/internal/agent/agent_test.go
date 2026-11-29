@@ -160,6 +160,20 @@ func TestInstallPerUserAndUninstall(t *testing.T) {
 	if v, _ := sys.reg.Get(`HKU\`+kidOn, chrome, "ForceGoogleSafeSearch"); v.D != 1 {
 		t.Error("safe search not forced")
 	}
+	for _, k := range []string{chrome, `Software\Policies\Microsoft\Edge`, `Software\Policies\BraveSoftware\Brave`, `Software\Policies\Mozilla\Firefox`} {
+		if v, err := sys.reg.Get(`HKU\`+kidOn, k, "SearchSuggestEnabled"); err != nil || v.D != 0 {
+			t.Errorf("%s: search suggestions not switched off (%v)", k, err)
+		}
+	}
+	if v, err := sys.reg.Get(`HKU\`+kidOn, `Software\Policies\Mozilla\Firefox\FirefoxSuggest`, "WebSuggestions"); err != nil || v.D != 0 {
+		t.Errorf("Firefox Suggest not switched off (%v)", err)
+	}
+	if v, err := sys.reg.Get(`HKU\`+kidOn, `Software\Policies\Mozilla\Firefox\FirefoxHome`, "SponsoredTopSites"); err != nil || v.D != 0 {
+		t.Errorf("Firefox sponsored shortcuts not switched off (%v)", err)
+	}
+	if v, err := sys.reg.Get(`HKU\`+kidOn, `Software\Policies\Microsoft\Edge`, "AddressBarTrendingSuggestEnabled"); err != nil || v.D != 0 {
+		t.Errorf("Edge trending suggestions not switched off (%v)", err)
+	}
 	for k := range sys.reg.Dump() {
 		if strings.HasPrefix(k, `HKLM\`) && !strings.Contains(k, "SomethingElse") || strings.HasPrefix(k, `HKU\`+parentSID) {
 			t.Errorf("wrote where it must not: %s", k)
@@ -221,6 +235,18 @@ func TestInstallPerUserAndUninstall(t *testing.T) {
 		if _, ok := before[k]; !ok {
 			t.Errorf("policy left behind: %s", k)
 		}
+	}
+	if _, err := sys.reg.Get(`HKU\`+kidOn, chrome, "SearchSuggestEnabled"); err == nil {
+		t.Error("SearchSuggestEnabled left behind after uninstall")
+	}
+	if _, err := sys.reg.Get(`HKU\`+kidOn, `Software\Policies\Mozilla\Firefox\FirefoxSuggest`, "WebSuggestions"); err == nil {
+		t.Error("FirefoxSuggest left behind after uninstall")
+	}
+	if _, err := sys.reg.Get(`HKU\`+kidOn, `Software\Policies\Mozilla\Firefox\FirefoxHome`, "SponsoredTopSites"); err == nil {
+		t.Error("FirefoxHome left behind after uninstall")
+	}
+	if _, err := sys.reg.Get(`HKU\`+kidOn, `Software\Policies\Microsoft\Edge`, "AddressBarTrendingSuggestEnabled"); err == nil {
+		t.Error("AddressBarTrendingSuggestEnabled left behind after uninstall")
 	}
 }
 

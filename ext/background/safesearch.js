@@ -5,7 +5,9 @@
 export function wantedRulesets(cfg) {
   return {
     adult: true, gambling: true, bypass: true, safesearch: true,
-    social: cfg.band.social !== 'feedfree',
+    suggest: true, // P2-282: no search suggestions while typing, every band (rules/suggest.json)
+    social: cfg.band.social !== 'feedfree', // the band comes only from the bundled bands, which all say 'block' since P2-294; the check stays for a band file that says 'feedfree'
+    shortvideo: true, // P2-294: short-form video, every band, above the parent's Allow list (rules/shortvideo.json)
     ads: !!cfg.adblock, yt_ads: !!cfg.adblock,
     yt_strict: cfg.band.youtube !== 'moderate',
     yt_moderate: cfg.band.youtube === 'moderate',

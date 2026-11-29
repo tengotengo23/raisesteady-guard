@@ -219,6 +219,14 @@
       <p class="hint" id="searches-hint">{{t .Lang "searches_note"}}</p>
       <label class="check"><input type="checkbox" name="topics" aria-describedby="topics-hint"{{if not .Settings.TopicsOff}} checked{{end}}> <span>{{t .Lang "topics"}}</span></label>
       <p class="hint" id="topics-hint">{{t .Lang "topics_note"}}</p>
+      <fieldset>
+        <legend>{{t .Lang "topics_each"}}</legend>
+        <label class="check"><input type="checkbox" name="cat_identity"{{if not (index .Settings.CatsOff "identity")}} checked{{end}}> <span>{{t .Lang "cat_identity"}}</span></label>
+        <label class="check"><input type="checkbox" name="cat_violence"{{if not (index .Settings.CatsOff "violence")}} checked{{end}}> <span>{{t .Lang "cat_violence"}}</span></label>
+        <label class="check"><input type="checkbox" name="cat_origins"{{if not (index .Settings.CatsOff "origins")}} checked{{end}}> <span>{{t .Lang "cat_origins"}}</span></label>
+        <label class="check"><input type="checkbox" name="cat_occult"{{if not (index .Settings.CatsOff "occult")}} checked{{end}}> <span>{{t .Lang "cat_occult"}}</span></label>
+        <label class="check"><input type="checkbox" name="cat_bait"{{if not (index .Settings.CatsOff "bait")}} checked{{end}}> <span>{{t .Lang "cat_bait"}}</span></label>
+      </fieldset>
       <label for="allow">{{t .Lang "allow"}}</label>
       <textarea id="allow" name="allow" rows="4" spellcheck="false" autocapitalize="off">{{.AllowText}}</textarea>
       <label for="block">{{t .Lang "block"}}</label>

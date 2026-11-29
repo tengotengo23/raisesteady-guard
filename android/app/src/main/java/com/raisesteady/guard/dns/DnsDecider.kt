@@ -9,7 +9,7 @@ import org.xbill.DNS.DClass
 import org.xbill.DNS.Type
 
 /** Why a name gets no answer. */
-enum class BlockReason { CANARY, PARENT, ADULT, GAMBLING, BYPASS, DOH, TOPIC, SOCIAL }
+enum class BlockReason { CANARY, PARENT, ADULT, GAMBLING, BYPASS, DOH, TOPIC, SOCIAL, SUGGEST }
 
 /** What to answer for one DNS question. */
 sealed interface Decision {
@@ -29,9 +29,12 @@ sealed interface Decision {
 /**
  * The filter's decision, pure (no I/O, no clock). Order, highest first, as the extension's rule
  * priorities (ext/background/guard.js): helplines are never blocked; the Firefox canary gets no
- * answer; the parent's Block list; safe search (also for sites on the parent's Allow list); the
- * parent's Allow list; adult, gambling, bypass and encrypted-DNS lists; topic sites when the topic
- * filter is on; social sites under their minimum age; everything else goes upstream.
+ * answer; the parent's Block list; safe search and the search-suggestion hosts (also for sites on
+ * the parent's Allow list); short-video sites (above the Allow list, as the extension's priority 270:
+ * allowing tiktok.com does not open it); the parent's Allow list; adult, gambling, bypass and encrypted-DNS lists; topic sites when the topic
+ * filter is on; social networks and short-video sites at every age (P2-294: their minimum ages
+ * stay in SocialAges for the record, the filter no longer opens them from any age); everything
+ * else goes upstream. A site on the parent's Allow list still opens, short-video sites excepted.
  */
 class DnsDecider(
     private val lists: DomainLists,
@@ -50,14 +53,14 @@ class DnsDecider(
         SafeSearch.target(name, s.youtube)?.let { target ->
             return if (type == Type.A || type == Type.AAAA) Decision.Rewrite(target) else Decision.NoData
         }
+        if (SafeSearch.isSuggestHost(name)) return Decision.Block(BlockReason.SUGGEST, name)
+        lists.matchIn(Category.SHORT_VIDEO, name)?.let { return Decision.Block(BlockReason.SOCIAL, it) }
         if (inSet(name, s.allow) != null) return Decision.Forward
         for ((category, reason) in ALWAYS) {
             lists.matchIn(category, name)?.let { return Decision.Block(reason, it) }
         }
         if (s.topicFilter) lists.matchIn(Category.TOPIC, name)?.let { return Decision.Block(BlockReason.TOPIC, it) }
-        lists.matchIn(Category.SOCIAL, name)?.let {
-            if (s.ageMin < social.minAgeFor(name)) return Decision.Block(BlockReason.SOCIAL, it)
-        }
+        lists.matchIn(Category.SOCIAL, name)?.let { return Decision.Block(BlockReason.SOCIAL, it) }
         return Decision.Forward
     }
 

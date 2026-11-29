@@ -74,31 +74,56 @@
     return !!h && list.some((d) => h === d || h.endsWith('.' + d));
   };
 
-  /** opts.feed (P2-175): also the feedTerms, dark themes kept out of what we recommend (never used for blocking pages). */
+  // P2-294: six categories. 'sexual' is always on; the other five have a parent switch each (on by default).
+  const CATS = ['sexual', 'identity', 'violence', 'origins', 'occult', 'bait'];
+  const SWITCHABLE = CATS.filter((c) => c !== 'sexual');
+  /** The category of a term id: the data's tags first, then the id's prefix (v- occult, f- violence, else identity). */
+  function categoryOf(d, id) {
+    const t = d && d.tags && Array.isArray(d.tags[id]) ? d.tags[id][0] : null;
+    if (CATS.includes(t)) return t;
+    const s = String(id);
+    return s.startsWith('v-') ? 'occult' : s.startsWith('f-') ? 'violence' : 'identity';
+  }
+  /** Which categories are on: sexual always; a missing or non-false key is on. */
+  function catsOn(cats) {
+    const c = cats && typeof cats === 'object' ? cats : {};
+    const on = {};
+    for (const k of CATS) on[k] = k === 'sexual' ? true : c[k] !== false;
+    return on;
+  }
+
+  /** opts.feed (P2-175): also the feedTerms, dark themes kept out of what we recommend (never used for blocking pages).
+   *  opts.cats (P2-294): { identity, violence, origins, occult, bait } booleans; terms and sites of an off category are skipped. */
   function create(data, opts = {}) {
     const d = data && typeof data === 'object' ? data : {};
+    const on = catsOn(opts && opts.cats);
     const terms = [];
     const list = [...(Array.isArray(d.terms) ? d.terms : []), ...(opts && opts.feed && Array.isArray(d.feedTerms) ? d.feedTerms : [])];
     for (const t of list) {
       if (!Array.isArray(t) || typeof t[0] !== 'string' || typeof t[1] !== 'string') continue;
+      const cat = categoryOf(d, t[0]);
+      if (!on[cat]) continue;
       try {
         // Chinese is written without spaces: a Han pattern is matched without word edges (P2-175).
         const edge = (x) => (/\p{Script=Han}/u.test(x) ? new RegExp(`(?:${src(x)})`, 'u') : new RegExp(B + src(x) + E, 'u'));
-        terms.push({ id: t[0], w: Number(t[2]) === 1 ? 1 : 2, re: edge(t[1]), unless: t[3] ? edge(t[3]) : null });
+        terms.push({ id: t[0], cat, w: Number(t[2]) === 1 ? 1 : 2, re: edge(t[1]), unless: t[3] ? edge(t[3]) : null });
       } catch { /* a broken pattern is skipped, never thrown */ }
     }
-    const domains = (Array.isArray(d.domains) ? d.domains : []).map((x) => String(x).toLowerCase());
+    const dcats = d.domainCats && typeof d.domainCats === 'object' ? d.domainCats : {};
+    const domainOn = (x) => on[CATS.includes(dcats[x]) ? dcats[x] : 'identity'];
+    const domains = (Array.isArray(d.domains) ? d.domains : []).map((x) => String(x).toLowerCase()).filter(domainOn);
     const helplines = (Array.isArray(d.helplines) ? d.helplines : []).map((x) => String(x).toLowerCase());
     // P2-175: the values terms (ids 'v-...') and sites get their own block-page wording: kind 'values', else 'topic'.
-    const vdomains = (Array.isArray(d.valuesDomains) ? d.valuesDomains : []).map((x) => String(x).toLowerCase());
-    const kindOf = (ids) => (ids.length && ids.every((id) => String(id).startsWith('v-')) ? 'values' : 'topic');
+    const vdomains = (Array.isArray(d.valuesDomains) ? d.valuesDomains : []).map((x) => String(x).toLowerCase()).filter(domainOn);
+    // P2-294: any identity term makes it 'topic'; only R ids (the other categories) give the second kind.
+    const kindOf = (ids) => (ids.length && ids.every((id) => categoryOf(d, id) !== 'identity') ? 'values' : 'topic');
 
     /** Terms found in one text: [{ id, w }]. */
     function find(text) {
       const vs = variants(text);
       const out = [];
       for (const t of terms) {
-        if (vs.some((s) => t.re.test(s) && !(t.unless && t.unless.test(s)))) out.push({ id: t.id, w: t.w });
+        if (vs.some((s) => t.re.test(s) && !(t.unless && t.unless.test(s)))) out.push({ id: t.id, w: t.w, cat: t.cat });
       }
       return out;
     }
@@ -133,8 +158,20 @@
       return { hit, why: hit ? 'score' : null, terms: [...seen], score, kind: hit ? kindOf([...seen]) : null };
     }
 
-    return {
-      matchQuery: matchTitle, matchTitle, matchPage,
+    const onlyCache = new Map();
+    /** The same data with other category switches (cached per combination). */
+    function only(cats) {
+      const want = catsOn(cats);
+      const key = SWITCHABLE.map((k) => (want[k] ? 1 : 0)).join('');
+      if (key === SWITCHABLE.map((k) => (on[k] ? 1 : 0)).join('')) return api;
+      if (!onlyCache.has(key)) onlyCache.set(key, create(d, { ...opts, cats: want }));
+      return onlyCache.get(key);
+    }
+
+    const api = {
+      matchQuery: matchTitle, matchTitle, matchPage, only, find,
+      cats: () => ({ ...on }),
+      categoryOf: (id) => categoryOf(d, id),
       isHelpline: (host) => hostIn(host, helplines),
       isTopicDomain: (host) => hostIn(host, domains) && !hostIn(host, helplines),
       domains: () => domains.slice(), valuesDomains: () => vdomains.slice(), helplines: () => helplines.slice(),
@@ -142,7 +179,8 @@
       helpLink: typeof d.helpLink === 'string' && /^https:\/\//.test(d.helpLink) ? d.helpLink : 'https://findahelpline.com/',
       size: terms.length,
     };
+    return api;
   }
 
-  globalThis.KGTopics = { create, norm, pathWords, variants, PAGE_BLOCK };
+  globalThis.KGTopics = { create, norm, pathWords, variants, PAGE_BLOCK, CATS, SWITCHABLE, catsOn, categoryOf };
 })();

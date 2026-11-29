@@ -27,6 +27,38 @@
       "description": "Block ads.",
       "type": "boolean"
     },
+    "topics": {
+      "title": "Topic filters",
+      "description": "false turns every topic switch off. Sexual content stays blocked.",
+      "type": "boolean"
+    },
+    "cats": {
+      "title": "Topic switches",
+      "description": "One switch per topic; a missing key follows topics.",
+      "type": "object",
+      "properties": {
+        "identity": {
+          "title": "Sexual orientation and gender identity",
+          "type": "boolean"
+        },
+        "violence": {
+          "title": "Violence, horror and fighting",
+          "type": "boolean"
+        },
+        "origins": {
+          "title": "Evolution and the Big Bang",
+          "type": "boolean"
+        },
+        "occult": {
+          "title": "Yoga, horoscopes, tarot, witchcraft and Halloween",
+          "type": "boolean"
+        },
+        "bait": {
+          "title": "Pranks, conspiracies, brain-rot and dangerous challenges",
+          "type": "boolean"
+        }
+      }
+    },
     "installId": {
       "title": "Install id",
       "description": "Random id of this installation.",

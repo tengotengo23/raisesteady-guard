@@ -98,3 +98,22 @@ test('the YouTube page script also reads the description line under a result', (
   assert.match(src, /const DESC_SEL = '[^']*\.metadata-snippet-text/);
   assert.match(src, /topicHit\(text\) \|\| \(desc && topicHit\(desc\)\)/);
 });
+
+// D4 (P2-294): our picks use every category and the feed words, whatever the parent's switches say.
+test('our picks leave out every category and the feed words, even with every switch off', () => {
+  const off = { identity: false, violence: false, origins: false, occult: false, bait: false };
+  const loose = T.only(off);
+  const titles = ['Zombie survival night', 'Evolution of man explained', 'Tarot reading for kids', 'Skibidi toilet all episodes',
+    'LGBT pride for kids', 'Sexy dance tutorial', 'Serial killers documentary'];
+  for (const t of titles) assert.equal(unwanted(F, { title: t, channel: '', desc: '' }), true, t);
+  // with every switch off the page filter lets the switchable ones through; our picks still do not
+  assert.equal(loose.matchTitle('Zombie survival night').hit, false);
+  const pool = titles.map((title, i) => ({ id: `abcdefghij${i}`, title, channel: `C${i}`, channelId: `UC${i}`, lang: 'en', bands: ['3-5'], themes: [`t${i}`] }))
+    .concat([{ id: 'abcdefghijz', title: 'How bridges are built', channel: 'Builders', channelId: 'UCz', lang: 'en', bands: ['3-5'], themes: ['craft'] }]);
+  const picks = valuesPicks(pool, { band: '3-5', lang: 'en', day: '2026-11-30', n: 8, topics: F });
+  assert.deepEqual(picks.map((v) => v.id), ['abcdefghijz']);
+  // the background builds the picks matcher without the switches
+  const main = readFileSync(new URL('../../ext/background/main.js', import.meta.url), 'utf8');
+  assert.match(main, /feedMatcher = globalThis\.KGTopics\.create\(topicData, \{ feed: true \}\)/);
+  assert.match(main, /feedTopics: \(\) => feedMatcher/);
+});

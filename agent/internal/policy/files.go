@@ -87,10 +87,14 @@ var boolNames = map[string]bool{
 	"FavoritesBarEnabled": true, "SmartScreenEnabled": true, "PreventSmartScreenPromptOverride": true,
 	"PreventSmartScreenPromptOverrideForFiles": true, "HubsSidebarEnabled": true, "TorDisabled": true,
 	"BraveVPNDisabled": true, "BraveAIChatEnabled": true, "YandexProtectedMode": true,
+	"SearchSuggestEnabled":             true, // Chromium family and Firefox
+	"AddressBarTrendingSuggestEnabled": true, // Edge
 	// Firefox
 	"DisablePrivateBrowsing": true, "BlockAboutConfig": true, "DisableSafeMode": true,
 	"DisableForgetButton": true, "DisableDeveloperTools": true, "Locked": true, "Enabled": true,
 	"Fallback": true, "Default": true, "BlockNewRequests": true,
+	"WebSuggestions": true, "SponsoredSuggestions": true, "ImproveSuggest": true, // FirefoxSuggest
+	"SponsoredTopSites": true, "SponsoredStories": true, "SponsoredPocket": true, // FirefoxHome
 	// extension managed storage (managed_schema.json)
 	"focusMode": true, "adblock": true,
 }

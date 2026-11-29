@@ -62,7 +62,7 @@ urban-vpn.com zenmate.com hola.org browsec.com ultrasurf.us vpnbook.com
 const SOCIAL_CDNS = `
 fbcdn.net fb.com fb.me messenger.com cdninstagram.com instagr.am twimg.com redd.it redditmedia.com redditstatic.com
 discordapp.com discordapp.net discord.media discordcdn.com tiktokcdn.com tiktokv.com tiktokcdn-us.com
-sc-cdn.net snapchat.com pinimg.com twitchcdn.net jtvnw.net ttvnw.net
+sc-cdn.net snapchat.com pinimg.com twitchcdn.net jtvnw.net ttvnw.net licdn.com xhscdn.com
 `.split(/\s+/).filter(Boolean);
 
 // Never block these (and never their parents). Learning domains are added from shared/learning-domains.json.
@@ -262,6 +262,20 @@ const out = {};
   const set = new Set([...feeds, ...SOCIAL_CDNS.map(norm)].filter(Boolean));
   const kept = dropParented(new Set([...set].filter((d) => !isProtected(d)))).sort();
   out.social = categoryRules('social', kept); report.social = { candidates: set.size, kept: kept.length };
+}
+// shortvideo: short-form video at every age (P2-294), from shared/short-video.json. Priority 270 puts it
+// above the parent's Allow list (100) and the learning path (260), so an allowed social site still loses
+// its short-video part. Whole domains first, then the short-video paths of larger sites.
+{
+  const sv = JSON.parse(fs.readFileSync(path.join(SHARED, 'short-video.json'), 'utf8'));
+  const doms = dropParented(new Set(sv.domains.map(norm).filter((d) => d && !isProtected(d)))).sort();
+  const rules = categoryRules('shorts', doms).map((r) => ({ ...r, priority: 270 }));
+  let id = rules.length + 1;
+  for (const f of sv.paths) {
+    rules.push({ id: id++, priority: 270, action: { type: 'redirect', redirect: { extensionPath: '/pages/blocked.html?reason=shorts' } }, condition: { urlFilter: f, resourceTypes: MAIN_ONLY } });
+    rules.push({ id: id++, priority: 270, action: { type: 'block' }, condition: { urlFilter: f, resourceTypes: ['sub_frame'] } });
+  }
+  out.shortvideo = rules; report.shortvideo = { domains: doms.length, paths: sv.paths.length };
 }
 // ads: pure ||domain^ rules of EasyList and EasyPrivacy, plus Block List Project ads that are also popular
 {

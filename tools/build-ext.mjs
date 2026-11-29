@@ -55,7 +55,7 @@ const PLACEHOLDERS = {
   'ui/video-grid.js': '// Placeholder the build writes when the file is missing.\nexport async function renderVideoGrid() {}\n',
   'rules/cosmetic.css': '/* Placeholder the build writes when the file is missing. */\n',
   'rules/yt-ads.json': '[]\n',
-  'rules/adult.json': '[]\n', 'rules/gambling.json': '[]\n', 'rules/bypass.json': '[]\n', 'rules/social.json': '[]\n', 'rules/ads.json': '[]\n',
+  'rules/adult.json': '[]\n', 'rules/gambling.json': '[]\n', 'rules/bypass.json': '[]\n', 'rules/social.json': '[]\n', 'rules/shortvideo.json': '[]\n', 'rules/ads.json': '[]\n',
 };
 for (const [rel, body] of Object.entries(PLACEHOLDERS)) {
   const p = join(EXT, rel);

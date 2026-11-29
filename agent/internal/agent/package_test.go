@@ -117,6 +117,23 @@ func TestPackageInstallProtectsAtOnce(t *testing.T) {
 	if v, _ := fs.reg.Get("HKLM", chrome, "ForceGoogleSafeSearch"); v.D != 1 {
 		t.Error("safe search not forced")
 	}
+	for _, k := range []string{chrome, `Software\Policies\Microsoft\Edge`, `Software\Policies\BraveSoftware\Brave`} {
+		if v, err := fs.reg.Get("HKLM", k, "SearchSuggestEnabled"); err != nil || v.D != 0 {
+			t.Errorf("%s: search suggestions not switched off (%v)", k, err)
+		}
+	}
+	if v, err := fs.reg.Get("HKLM", `Software\Policies\Mozilla\Firefox`, "SearchSuggestEnabled"); err != nil || v.D != 0 {
+		t.Errorf("Firefox: search suggestions not switched off (%v)", err)
+	}
+	if v, err := fs.reg.Get("HKLM", `Software\Policies\Mozilla\Firefox\FirefoxSuggest`, "WebSuggestions"); err != nil || v.D != 0 {
+		t.Errorf("Firefox Suggest not switched off (%v)", err)
+	}
+	if v, err := fs.reg.Get("HKLM", `Software\Policies\Mozilla\Firefox\FirefoxHome`, "SponsoredStories"); err != nil || v.D != 0 {
+		t.Errorf("Firefox sponsored stories not switched off (%v)", err)
+	}
+	if v, err := fs.reg.Get("HKLM", `Software\Policies\Microsoft\Edge`, "AddressBarTrendingSuggestEnabled"); err != nil || v.D != 0 {
+		t.Errorf("Edge trending suggestions not switched off (%v)", err)
+	}
 	if v, _ := fs.reg.Get("HKLM", chrome, "IncognitoModeAvailability"); v.D != 1 {
 		t.Error("private windows not switched off")
 	}

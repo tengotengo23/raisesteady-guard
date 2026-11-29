@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Self-updater (P2-260): installs newer signed Guard releases from GitHub. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 12+: lets an update of this app install without a tap (Updater.kt asks USER_ACTION_NOT_REQUIRED). -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Usage access: the parent switches it on in Settings (special app access). -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"

@@ -35,6 +35,9 @@ const bool = (v) => {
   return undefined;
 };
 
+// The five category switches (P2-294); the same keys as background/topics.js SWITCHABLE.
+export const CAT_KEYS = ['identity', 'violence', 'origins', 'occult', 'bait'];
+
 /** Managed mode = the policy carries an agent token or an age band. */
 export function isManaged(managed) {
   return isObj(managed) && (typeof managed.agentToken === 'string' && managed.agentToken.length > 0 || typeof managed.ageBand === 'string');
@@ -66,10 +69,16 @@ export function resolveConfig({ bands, managed, local, agent, uiLang, localExtra
   const adblock = pick(bool(m ? a?.adblock : s.adblock), bool(m?.adblock), true);
   // Topic filter (P2-161): on unless the parent switched it off (old agents and settings: on).
   const topics = pick(bool(m ? a?.topics : s.topics), bool(m?.topics), true);
+  // Category switches (P2-294): per key, agent or local settings > managed policy > the legacy switch above.
+  // 'sexual' has no switch. topics:false (old settings) turns every switchable category off.
+  const catSrc = isObj(m ? a?.cats : s.cats) ? (m ? a.cats : s.cats) : {};
+  const catPol = m && isObj(m.cats) ? m.cats : {};
+  const cats = {};
+  for (const k of CAT_KEYS) cats[k] = pick(bool(catSrc[k]), bool(catPol[k]), topics);
   return {
     ageBand: bandEntry.id || ageBand,
     band: { ...bandEntry, browseMin: limits.browseMin, videoMin: limits.videoMin, bedtime, ...(waiting ? { breakEveryMin: 0 } : {}) },
-    focusMode, adblock, topics,
+    focusMode, adblock, topics, cats,
     standalone: !m,
     lang: pickLang(uiLang),
     limits, bedtime,

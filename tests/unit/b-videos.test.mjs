@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseFeed, shortFromLink, dropShorts, mixVideos, channelsFor, decodeEntities, pool } from '../../ext/background/videos.js';
+import { parseFeed, shortFromLink, dropShorts, mixVideos, channelsFor, decodeEntities, pool, sideColumn, mergeLists, SIDE_MIN, SIDE_MAX } from '../../ext/background/videos.js';
+import vm from 'node:vm';
 
 const FIX = new URL('../e2e/fixtures-b/', import.meta.url);
 const xml = readFileSync(new URL('feed-sesame.xml', FIX), 'utf8');
@@ -82,7 +83,7 @@ test('channels for a band: its language plus English, valid ids only', () => {
   const ka = channelsFor(data, '3-5', 'ka');
   assert.ok(en.length > 0 && en.every((c) => c.bands.includes('3-5') && c.lang === 'en'));
   assert.ok(ru.length > en.length && ru.some((c) => c.lang === 'ru'));
-  assert.equal(ka.length, en.length);
+  assert.ok(ka.length > en.length && ka.some((c) => c.lang === 'ka'));
   assert.equal(channelsFor([{ id: 'bad', bands: ['3-5'], lang: 'en' }], '3-5', 'en').length, 0);
   for (const band of ['3-5', '6-8', '9-12', '13-15', '16-17']) assert.ok(channelsFor(data, band, 'en').length >= 3, band);
 });
@@ -92,4 +93,94 @@ test('pool runs at most n jobs at once', async () => {
   const r = await pool([1, 2, 3, 4, 5, 6, 7], 3, 0, async (x) => { live++; peak = Math.max(peak, live); await new Promise((s) => setTimeout(s, 5)); live--; if (x === 4) throw new Error('x'); return x * 2; });
   assert.equal(peak, 3);
   assert.deepEqual(r, [2, 4, 6, undefined, 10, 12, 14]);
+});
+
+// ---- the watch page's side column (P2-294): allow-list only, fixed size, daily rotation ----
+const DATA = new URL('../../ext/data/', import.meta.url);
+const readData = (n) => JSON.parse(readFileSync(new URL(n, DATA), 'utf8'));
+const CHANNELS = readData('channels.json').channels, BUILTIN = readData('videos.json').channels, VALUES = readData('values-videos.json').videos;
+const BANDS = readData('age-bands.json').bands.map((b) => b.id);
+const tsb = {}; tsb.globalThis = tsb;
+vm.runInNewContext(readFileSync(new URL('../../ext/content/topics.js', import.meta.url), 'utf8'), tsb);
+const FEED_T = tsb.KGTopics.create(JSON.parse(readFileSync(new URL('../../shared/topics.json', import.meta.url), 'utf8')), { feed: true });
+const sideOffline = (band, lang, opts = {}) => {
+  const list = channelsFor(CHANNELS, band, lang);
+  return { list, out: sideColumn(mergeLists(list, {}, BUILTIN, FEED_T), VALUES, { band, lang, day: '2026-11-30', topics: FEED_T, ...opts }) };
+};
+
+test('side column offline: built-in list alone gives 8-12 approved videos for every band and language, no doubles, nothing filtered', () => {
+  for (const band of BANDS) {
+    for (const lang of ['en', 'ka', 'ru']) {
+      const { list, out } = sideOffline(band, lang);
+      const allowed = new Set();
+      for (const c of list) for (const v of BUILTIN[c.id] || []) allowed.add(v.id);
+      for (const v of VALUES) if (Array.isArray(v.bands) && v.bands.includes(band)) allowed.add(v.id);
+      assert.ok(out.length >= SIDE_MIN && out.length <= SIDE_MAX, `${band}/${lang}: ${out.length}`);
+      assert.equal(new Set(out.map((v) => v.id)).size, out.length, `${band}/${lang}: doubles`);
+      for (const v of out) {
+        assert.match(v.id, /^[\w-]{11}$/);
+        assert.ok(allowed.has(v.id), `${band}/${lang}: ${v.id} is not on the allow-list`);
+        assert.equal(FEED_T.matchTitle(`${v.title} ${v.channel}`).hit, false, `${band}/${lang}: ${v.title}`);
+        assert.deepEqual(Object.keys(v).sort(), ['channel', 'id', 'title']);
+      }
+    }
+  }
+});
+
+test('side column leaves out the video being watched and any excluded id', () => {
+  const { out } = sideOffline('9-12', 'en');
+  const cur = out[0].id, other = out[3].id;
+  const again = sideOffline('9-12', 'en', { exclude: [cur, other, 'not-an-id!'] }).out;
+  assert.ok(again.length >= SIDE_MIN);
+  assert.ok(!again.some((v) => v.id === cur || v.id === other));
+});
+
+const sid = (p, i) => `${p}${String(i).padStart(11 - p.length, '0')}`;
+const chanList = (cid, lang, n, p) => ({ channelId: cid, lang, videos: Array.from({ length: n }, (_, i) => ({ id: sid(p, i), title: `Counting song ${p}${i}`, channel: cid, published: 0 })) });
+
+test('side column: invalid ids, other bands\' approved videos and unpicked channels never appear', () => {
+  const lists = [chanList('UCa', 'en', 6, 'a'), { channelId: 'UCb', lang: 'en', videos: [{ id: 'bad id', title: 'x' }, { id: 'short', title: 'y' }, { id: sid('b', 1), title: 7 }] }];
+  const values = [
+    ...Array.from({ length: 6 }, (_, i) => ({ id: sid('v', i), title: `Fable ${i}`, channel: 'V', channelId: `UCv${i}`, bands: ['9-12'], lang: 'en' })),
+    ...Array.from({ length: 6 }, (_, i) => ({ id: sid('o', i), title: `Older ${i}`, channel: 'O', channelId: `UCo${i}`, bands: ['13-15'], lang: 'en' })),
+    { id: '../../etc/x', title: 'evil', channel: 'E', channelId: 'UCe', bands: ['9-12'], lang: 'en' },
+  ];
+  const out = sideColumn(lists, values, { band: '9-12', lang: 'en', day: 'd' });
+  assert.ok(out.length >= SIDE_MIN);
+  for (const v of out) assert.match(v.id, /^[av]0+\d+$/, v.id);
+  // mergeLists only reads the picked channels: a feed cached for any other channel is ignored
+  const merged = mergeLists([{ id: 'UCa', lang: 'en' }], { UCa: { videos: [] }, UCzz: { videos: [{ id: sid('z', 1), title: 'not picked' }] } }, {});
+  assert.deepEqual(merged.map((l) => l.channelId), ['UCa']);
+  assert.ok(!sideColumn(merged, [], { band: '9-12', day: 'd' }).some((v) => v.id === sid('z', 1)));
+});
+
+test('side column drops titles the fixed rules catch, from channels and from the approved pool', () => {
+  const bad = 'Halloween costume party';
+  assert.equal(FEED_T.matchTitle(bad).hit, true);
+  const lists = [chanList('UCa', 'en', 8, 'a')];
+  lists[0].videos[2].title = bad;
+  const values = Array.from({ length: 6 }, (_, i) => ({ id: sid('v', i), title: i === 1 ? 'yoga for kids' : `Fable ${i}`, channel: 'V', channelId: `UCv${i}`, bands: ['6-8'], lang: 'en' }));
+  const out = sideColumn(lists, values, { band: '6-8', lang: 'en', day: 'd', topics: FEED_T, n: 12 });
+  assert.ok(out.length >= SIDE_MIN);
+  assert.ok(!out.some((v) => v.id === sid('a', 2) || v.id === sid('v', 1)));
+});
+
+test('side column size is fixed between 8 and 12 whatever is asked', () => {
+  const lists = [chanList('UCa', 'en', 20, 'a'), chanList('UCb', 'en', 20, 'b')];
+  assert.equal(sideColumn(lists, [], { band: '9-12', day: 'd', n: 3 }).length, 8);
+  assert.equal(sideColumn(lists, [], { band: '9-12', day: 'd', n: 500 }).length, 12);
+  assert.equal(sideColumn(lists, [], { band: '9-12', day: 'd', n: 'x' }).length, 10);
+  assert.equal(sideColumn(lists, [], { band: '9-12', day: 'd' }).length, 10);
+  assert.deepEqual(sideColumn([], [], { band: '9-12' }), []);
+  assert.deepEqual(sideColumn(null, null), []);
+});
+
+test('side column: same day gives the same list, other days rotate; channels take turns', () => {
+  const a = sideOffline('9-12', 'en').out.map((v) => v.id);
+  assert.deepEqual(sideOffline('9-12', 'en').out.map((v) => v.id), a);
+  const days = ['2026-12-01', '2026-12-02', '2026-12-03'].map((day) => sideOffline('9-12', 'en', { day }).out.map((v) => v.id).join());
+  assert.ok(days.some((d) => d !== a.join()));
+  const lists = [chanList('UCa', 'en', 10, 'a'), chanList('UCb', 'en', 10, 'b'), chanList('UCc', 'en', 10, 'c')];
+  const out = sideColumn(lists, [], { band: '9-12', day: 'd', n: 9 });
+  for (const p of ['a', 'b', 'c']) assert.equal(out.filter((v) => v.id.startsWith(p)).length, 3);
 });

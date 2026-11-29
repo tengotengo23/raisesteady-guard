@@ -90,6 +90,126 @@
       "domain": "ok.ru",
       "name": "Odnoklassniki",
       "minAge": 14
+    },
+    {
+      "domain": "douyin.com",
+      "name": "Douyin"
+    },
+    {
+      "domain": "kuaishou.com",
+      "name": "Kuaishou"
+    },
+    {
+      "domain": "kwai.com",
+      "name": "Kwai"
+    },
+    {
+      "domain": "likee.video",
+      "name": "Likee"
+    },
+    {
+      "domain": "triller.co",
+      "name": "Triller"
+    },
+    {
+      "domain": "snackvideo.com",
+      "name": "Snack Video"
+    },
+    {
+      "domain": "lemon8-app.com",
+      "name": "Lemon8"
+    },
+    {
+      "domain": "clapperapp.com",
+      "name": "Clapper"
+    },
+    {
+      "domain": "mojapp.in",
+      "name": "Moj"
+    },
+    {
+      "domain": "myjosh.in",
+      "name": "Josh"
+    },
+    {
+      "domain": "chingari.io",
+      "name": "Chingari"
+    },
+    {
+      "domain": "loops.video",
+      "name": "Loops"
+    },
+    {
+      "domain": "weibo.com",
+      "name": "Weibo"
+    },
+    {
+      "domain": "xiaohongshu.com",
+      "name": "Xiaohongshu"
+    },
+    {
+      "domain": "xhslink.com",
+      "name": "Xiaohongshu"
+    },
+    {
+      "domain": "bereal.com",
+      "name": "BeReal"
+    },
+    {
+      "domain": "bere.al",
+      "name": "BeReal"
+    },
+    {
+      "domain": "truthsocial.com",
+      "name": "Truth Social"
+    },
+    {
+      "domain": "gab.com",
+      "name": "Gab"
+    },
+    {
+      "domain": "yubo.live",
+      "name": "Yubo"
+    },
+    {
+      "domain": "linkedin.com",
+      "name": "LinkedIn"
+    },
+    {
+      "domain": "9gag.com",
+      "name": "9GAG"
+    },
+    {
+      "domain": "ifunny.co",
+      "name": "iFunny"
+    },
+    {
+      "domain": "tellonym.me",
+      "name": "Tellonym"
+    },
+    {
+      "domain": "wizz.chat",
+      "name": "Wizz"
+    },
+    {
+      "domain": "vk.ru",
+      "name": "VK"
+    },
+    {
+      "domain": "vkontakte.ru",
+      "name": "VK"
+    },
+    {
+      "domain": "mastodon.social",
+      "name": "Mastodon"
+    },
+    {
+      "domain": "zepeto.me",
+      "name": "Zepeto"
+    },
+    {
+      "domain": "imgur.com",
+      "name": "Imgur"
     }
   ]
 }

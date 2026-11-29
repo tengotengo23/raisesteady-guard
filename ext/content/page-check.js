@@ -50,7 +50,7 @@
     try {
       const t = (await api.storage.local.get('kg.topics'))['kg.topics'];
       if (t && Array.isArray(t.helplines)) helplines = t.helplines.map((d) => String(d).toLowerCase());
-      if (t && t.on && t.data && globalThis.KGTopics) { topics = globalThis.KGTopics.create(t.data); topicsAllow = Array.isArray(t.allow) ? t.allow : []; }
+      if (t && t.on && t.data && globalThis.KGTopics) { topics = globalThis.KGTopics.create(t.data, { cats: t.cats }); topicsAllow = Array.isArray(t.allow) ? t.allow : []; }
     } catch { /* storage unavailable: no topic check */ }
   })();
   // Helplines are never flagged, by the adult-content check either (P2-161).

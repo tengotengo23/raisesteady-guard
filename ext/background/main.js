@@ -8,12 +8,12 @@ import { initAdblock } from './adblock.js';
 import { BUILD } from './build-info.js';
 import { APP_NAME } from '../ui/brand.js';
 import { loadI18n, uiLang } from '../ui/i18n.js';
-import { resolveConfig, publicConfig, readManaged, readLocalSettings, loadJSON, SETTINGS_KEY, bandById } from './config.js';
+import { resolveConfig, publicConfig, readManaged, readLocalSettings, loadJSON, SETTINGS_KEY, bandById, CAT_KEYS } from './config.js';
 import { emptyUsage, observe, effectiveUsed, limitStatus, dueNotices, takeReport, settleReport, reconcileDay, addSearch } from './usage.js';
 import { LOCAL_CLOCK, fixedClock, parseOffsetMin, isBedtimeAt, minutesUntilBedtimeAt, normBedtime, limitsOn, isBedtimeSched, isHomeworkAt, isPausedAt, bedtimeNow } from './schedule.js';
 import { searchQuery } from './searches.js';
 import { applyRules, sweepTabs, blockedUrl, contentScope, LIFTING, lifted } from './guard.js';
-import { topicSearch, topicsStore, helplineHost } from './topics.js';
+import { topicSearch, topicsStore, helplineHost, catsOf } from './topics.js';
 import { applyRulesets } from './safesearch.js';
 import { createAgent } from './agent.js';
 import { hashPin, checkPinHash, guardedCheck, PIN_RE } from './pin.js';
@@ -62,8 +62,8 @@ function serial(fn) {
 const ctx = {
   api,
   getConfig: () => (cfg ? publicConfig(cfg) : null),
-  // The topic matcher while the topic filter is on (videos.js leaves such titles out), else null.
-  topics: () => (cfg && cfg.topics !== false ? topics : null),
+  // The topic matcher with the parent's category switches (P2-294: sexual always on).
+  topics: () => (cfg ? topics.only(catsOf(cfg)) : null),
   // The matcher always (P2-175): what we recommend never carries these titles, whatever the switch says.
   feedTopics: () => feedMatcher,
   onConfig: (cb) => { if (typeof cb === 'function') cfgListeners.push(cb); },
@@ -136,11 +136,13 @@ function guardState(nowMs = Date.now()) {
     bedtime: fresh && typeof agentState.bedtimeActive === 'boolean' ? agentState.bedtimeActive : sched ? isBedtimeSched(nowMs, sched, clock()) : isBedtimeAt(nowMs, cfg.bedtime, clock()),
     paused: managed && (fresh && typeof agentState.paused === 'boolean' ? agentState.paused : isPausedAt(nowMs, agentState.pausedUntil)),
     homework: managed && (fresh && typeof agentState.homework === 'boolean' ? agentState.homework : !!sched && isHomeworkAt(nowMs, sched, clock())),
+    // P2-294: YouTube Shorts addresses never play as Shorts; the 3-5 band (curated) gets the block page.
+    shorts: cfg.band && cfg.band.youtubeMode === 'curated' ? 'block' : 'watch',
     allow: cfg.allow, block: cfg.block, learning: learn.hosts, learningPaths: learn.paths,
     content: contentDay.day === day ? contentDay.domains : [],
     helplines: topics.helplines(),
-    topicDomains: cfg.topics !== false ? topics.domains() : [],
-    valuesDomains: cfg.topics !== false ? topics.valuesDomains() : [],
+    topicDomains: topics.only(catsOf(cfg)).domains(),
+    valuesDomains: topics.only(catsOf(cfg)).valuesDomains(),
     contentUrls: contentDay.day === day ? contentDay.urls || [] : [],
   };
 }
@@ -270,7 +272,7 @@ async function flagContent(sender, why) {
 async function flagTopic(sender, kind) {
   const tab = sender.tab;
   const host = hostOf(tab && tab.url);
-  if (!host || sender.frameId !== 0 || cfg.topics === false || inDomains(host, cfg.allow) || helplineHost(host, topics)) return { ok: false };
+  if (!host || sender.frameId !== 0 || inDomains(host, cfg.allow) || helplineHost(host, topics)) return { ok: false };
   rememberAttempt(tab.id, tab.url);
   try { await api.tabs.update(tab.id, { url: blockedUrl(api, 'topic', host, kind) }); } catch { /* closed */ }
   return { ok: true };
@@ -389,6 +391,10 @@ function validSettings(inp) {
   out.focusMode = inp.focusMode !== false;
   out.adblock = inp.adblock !== false;
   out.topics = inp.topics !== false;
+  // P2-294: one switch per category; a missing key follows the legacy switch.
+  out.cats = {};
+  for (const k of CAT_KEYS) out.cats[k] = inp.cats && typeof inp.cats[k] === 'boolean' ? inp.cats[k] : out.topics;
+  out.topics = Object.values(out.cats).some(Boolean);
   out.allow = cleanDomains(inp.allow).slice(0, 500);
   out.block = cleanDomains(inp.block).slice(0, 500);
   return out;

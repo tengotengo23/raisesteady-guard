@@ -210,6 +210,10 @@ func chromium(in Inputs, t Target, b Browser, band core.Band) []Entry {
 		s("BrowserGuestModeEnabled", DW(0)),
 		s(alt("BrowserAddPersonEnabled", "BrowserAddProfileEnabled"), DW(0)),
 		s("ForceGoogleSafeSearch", DW(1)),
+		// No search suggestions from the search engine while typing in the
+		// address bar (every band): the browser shows only the child's own
+		// history and bookmarks, which Guard keeps clean (25 Nov 2026).
+		s("SearchSuggestEnabled", DW(0)),
 		s("ForceYouTubeRestrict", DW(ytRestrict(band))),
 		s("DownloadRestrictions", DW(1)),
 		s("AllowDeletingBrowserHistory", DW(0)),
@@ -229,6 +233,7 @@ func chromium(in Inputs, t Target, b Browser, band core.Band) []Entry {
 	if edge {
 		e = append(e,
 			s("ForceBingSafeSearch", DW(2)),
+			s("AddressBarTrendingSuggestEnabled", DW(0)), // Edge 135+: no Bing trending searches in the address bar
 			s("SmartScreenEnabled", DW(1)),
 			s("PreventSmartScreenPromptOverride", DW(1)),
 			s("PreventSmartScreenPromptOverrideForFiles", DW(1)),
@@ -288,6 +293,18 @@ func firefox(in Inputs, t Target, b Browser, band core.Band) []Entry {
 		s(k, "BlockAboutConfig", DW(1)),
 		s(k, "DisableSafeMode", DW(1)),
 		s(k, "DisableForgetButton", DW(1)),
+		s(k, "SearchSuggestEnabled", DW(0)), // no engine suggestions in the address bar
+		// Firefox Suggest (118+): address-bar web and sponsored suggestions, apart from the engine.
+		s(k+`\FirefoxSuggest`, "WebSuggestions", DW(0)),
+		s(k+`\FirefoxSuggest`, "SponsoredSuggestions", DW(0)),
+		s(k+`\FirefoxSuggest`, "ImproveSuggest", DW(0)),
+		s(k+`\FirefoxSuggest`, "Locked", DW(1)),
+		// New tab page: no sponsored shortcuts or stories. SponsoredStories is Firefox 141+,
+		// SponsoredPocket the same switch in older Firefox (ESR 128).
+		s(k+`\FirefoxHome`, "SponsoredTopSites", DW(0)),
+		s(k+`\FirefoxHome`, "SponsoredStories", DW(0)),
+		s(k+`\FirefoxHome`, "SponsoredPocket", DW(0)),
+		s(k+`\FirefoxHome`, "Locked", DW(1)),
 		s(k+`\Proxy`, "Mode", Str("none")),
 		s(k+`\Proxy`, "Locked", DW(1)),
 		s(k+`\PopupBlocking`, "Default", DW(1)),

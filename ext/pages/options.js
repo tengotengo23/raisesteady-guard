@@ -4,6 +4,7 @@ import { ask, getStatus, el, api } from '../ui/page.js';
 import { parseFeed, visibleItems, pickText, isStale, localToday, hideId, fetchFeed, RETRY } from '../ui/news.js';
 
 const $ = (id) => document.getElementById(id);
+const CATS = ['identity', 'violence', 'origins', 'occult', 'bait']; // parent switches; sexual content has none
 let t, status, pin = '', settings = null, hasPin = false;
 
 async function main() {
@@ -84,7 +85,7 @@ function showForm(s) {
   $('bedNone').addEventListener('change', (e) => { $('bedStart').disabled = $('bedEnd').disabled = e.target.checked; });
   $('focusMode').checked = settings.focusMode !== false;
   $('adblock').checked = settings.adblock !== false;
-  $('topics').checked = settings.topics !== false;
+  for (const k of CATS) $(`cat-${k}`).checked = settings.topics !== false && !(settings.cats && settings.cats[k] === false);
   $('allow').value = (settings.allow || []).join('\n');
   $('block').value = (settings.block || []).join('\n');
   $('form').hidden = false;
@@ -110,7 +111,8 @@ async function save(e) {
     bedtime: $('bedNone').checked ? null : { start: $('bedStart').value, end: $('bedEnd').value },
     focusMode: $('focusMode').checked,
     adblock: $('adblock').checked,
-    topics: $('topics').checked,
+    cats: Object.fromEntries(CATS.map((k) => [k, $(`cat-${k}`).checked])),
+    topics: CATS.some((k) => $(`cat-${k}`).checked),
     allow: $('allow').value.split(/\s+/).filter(Boolean),
     block: $('block').value.split(/\s+/).filter(Boolean),
   };

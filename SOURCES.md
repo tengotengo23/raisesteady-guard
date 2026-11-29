@@ -21,7 +21,7 @@ How the size limit is kept (12 MB; result about 6.8 MB): every category domain a
 
 ## Curated data
 - shared/bookmarks.json: written by hand; every URL fetched with curl on 3 Nov 2026. Site names and links belong to their owners.
-- shared/channels.json: written by hand; every channel id checked against the public YouTube RSS feed on 3 Nov 2026. Channel names belong to their owners.
+- shared/channels.json: independent creators and learning channels, picked with tools/score-channels.mjs (rule score from each channel's public page and RSS feed: long-form, regular uploads, a presenter children can look up to); each channel id resolved by fetching its public channel page on 30 Nov 2026 (P2-294); one handle resolved to an unrelated channel of the same name and was replaced in the fix round. Channel names belong to their owners.
 - shared/learning-domains.json and shared/social-domains.json: written by hand from the above.
 
 ## Cosmetic ad hiding, YouTube ad rules, curated videos (3 Nov 2026)

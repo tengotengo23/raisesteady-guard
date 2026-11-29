@@ -1,0 +1,308 @@
+[
+ {
+  "id": 1,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "regexFilter": "^https?://([a-z0-9-]+\\.)*google\\.[a-z]{2,3}(\\.[a-z]{2})?/complete/search",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 2,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||suggestqueries.google.com^",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 3,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||suggestqueries-clients6.youtube.com^",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 4,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||bing.com/AS/Suggestions",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 5,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||bing.com/qsonhs.aspx",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 6,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||bing.com/osjson.aspx",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 7,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||api.bing.com^",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 8,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||duckduckgo.com/ac/",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 9,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||search.yahoo.com/sugg/",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 10,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||ac.ecosia.org^",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 11,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "regexFilter": "^https?://suggest\\.yandex\\.[a-z]{2,3}(\\.[a-z]{2})?/",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 12,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "regexFilter": "^https?://(www\\.)?(yandex\\.[a-z]{2,3}(\\.[a-z]{2})?|ya\\.ru)/suggest",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 13,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||search.brave.com/api/suggest",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 14,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||startpage.com/suggestions",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 15,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||startpage.com/cgi-bin/csuggest",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 16,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||api.qwant.com/api/suggest/",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ },
+ {
+  "id": 17,
+  "priority": 110,
+  "action": {
+   "type": "block"
+  },
+  "condition": {
+   "urlFilter": "||api.qwant.com/egp/suggest/",
+   "resourceTypes": [
+    "main_frame",
+    "sub_frame",
+    "xmlhttprequest",
+    "script",
+    "other",
+    "ping"
+   ]
+  }
+ }
+]

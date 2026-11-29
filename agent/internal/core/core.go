@@ -86,6 +86,21 @@ type Settings struct {
 	// was "Sexuality and gender identity topics") in the extension (zero value = on, so older
 	// config files load with it on, as the brief sets for ages 3-17).
 	TopicsOff bool `json:"topicsOff,omitempty"`
+	// CatsOff turns single topic switches off (P2-294): keys from CatKeys; a missing key is on.
+	// Sexual content has no switch.
+	CatsOff map[string]bool `json:"catsOff,omitempty"`
+}
+
+// CatKeys are the topic switches the parent can turn off, in page order (P2-294).
+var CatKeys = []string{"identity", "violence", "origins", "occult", "bait"}
+
+// Cats gives each topic switch: on unless the whole filter or that switch is off.
+func (s Settings) Cats() map[string]bool {
+	m := make(map[string]bool, len(CatKeys))
+	for _, k := range CatKeys {
+		m[k] = !s.TopicsOff && !s.CatsOff[k]
+	}
+	return m
 }
 
 // DayRule is an optional set of daily minutes and a bedtime.

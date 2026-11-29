@@ -4,7 +4,7 @@
 //
 // Priorities (static rulesets use priority 1):
 //   helplines 450 (allow: never blocked, P2-161) > paused 400 > bedtime 300 > homework 250 > time 200 > parent block 160 > video 150 > yt header 120 >
-//   safe search 110 > parent allow 100 > page check (today: pages, labelled hosts) and topic sites 90 > category lists 1
+//   safe search and search suggestions (rules/suggest.json) 110 > parent allow 100 > page check (today: pages, labelled hosts) and topic sites 90 > category lists 1
 //   Learning pages under a path (bbc.co.uk/bitesize) get an allow rule at 260 while time is up or in homework time.
 //   Paused: every site (P2-160). Homework time: only learning sites and the parent's allowed sites.
 
@@ -17,7 +17,7 @@ export const VIDEO_DOMAINS = [
 const LOCAL = ['127.0.0.1', 'localhost'];
 const ALL_TYPES = ['main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object', 'xmlhttprequest', 'ping', 'media', 'websocket', 'other'];
 const NOT_MAIN = ALL_TYPES.filter((t) => t !== 'main_frame');
-export const RULE_ID = { bedtime: 1, time: 2, videoMain: 3, videoFrame: 4, paused: 5, homework: 6, helpline: 7, allow: 10, blockMain: 11, blockSub: 12, content: 20, topic: 21, values: 22, learnPath: 30, contentUrl: 1000 };
+export const RULE_ID = { bedtime: 1, time: 2, videoMain: 3, videoFrame: 4, paused: 5, homework: 6, helpline: 7, shorts: 8, allow: 10, blockMain: 11, blockSub: 12, content: 20, topic: 21, values: 22, learnPath: 30, contentUrl: 1000 };
 const MAX_URL_RULES = 500;
 // urlFilter treats * ^ | as special; such rare URLs are left to the page check, which runs again on load.
 const plainUrl = (k) => !!k && !/[*^|]/.test(k);
@@ -27,7 +27,9 @@ const page = (reason, kind) => ({ type: 'redirect', redirect: { extensionPath: `
 /**
  * @param s { paused, bedtime, homework, timeOver, videoOver, allow[], block[], content[] (hosts), contentUrls[] (urlKey), learning[] (hosts), learningPaths[] ({host, path}),
  *            helplines[] (always open), topicDomains[] (topic filter on: sites mainly about the topic),
- *            valuesDomains[] (those of topicDomains for the values terms, P2-175: the block page says "not for your age") }
+ *            valuesDomains[] (those of topicDomains for the values terms, P2-175: the block page says "not for your age"),
+ *            shorts ('watch': a youtube.com/shorts/<id> address opens as the normal watch page; 'block': the block page;
+ *            unset: no rule. P2-294: above the parent's Allow list and learning paths, below bedtime and pause) }
  */
 export function buildRules(s) {
   const rules = [];
@@ -46,6 +48,12 @@ export function buildRules(s) {
   if (s.homework) {
     const open = [...learning, ...(s.allow || []).filter((d) => !block.includes(d))];
     rules.push({ id: RULE_ID.homework, priority: 250, action: page('homework'), condition: { resourceTypes: ['main_frame'], excludedRequestDomains: [...LOCAL, ...open] } });
+  }
+  if (s.shorts === 'watch') {
+    rules.push({ id: RULE_ID.shorts, priority: 270, action: { type: 'redirect', redirect: { regexSubstitution: 'https://www.youtube.com/watch?v=\\1' } },
+      condition: { regexFilter: '^https://(?:www\\.|m\\.)?youtube\\.com/shorts/([A-Za-z0-9_-]+).*', resourceTypes: ['main_frame'] } });
+  } else if (s.shorts === 'block') {
+    rules.push({ id: RULE_ID.shorts, priority: 270, action: page('shorts'), condition: { regexFilter: '^https://(?:www\\.|m\\.)?youtube\\.com/shorts/', resourceTypes: ['main_frame'] } });
   }
   if (s.timeOver) {
     rules.push({ id: RULE_ID.time, priority: 200, action: page('time'), condition: { resourceTypes: ['main_frame'], excludedRequestDomains: [...LOCAL, ...learning] } });
@@ -97,6 +105,7 @@ export function reasonFor(host, s, url) {
   if (inDomains(host, s.helplines || [])) return null;
   if (s.paused) return 'paused';
   if (s.bedtime) return 'bedtime';
+  if (s.shorts === 'block' && url && /^https:\/\/(?:www\.|m\.)?youtube\.com\/shorts\//.test(url)) return 'shorts';
   const learn = { hosts: s.learning || [], paths: s.learningPaths || [] };
   const learningPage = inDomains(host, learn.hosts) || !!(url && isLearningUrl(url, learn));
   if (s.homework && !learningPage && !(inDomains(host, s.allow) && !inDomains(host, s.block))) return 'homework';

@@ -346,8 +346,9 @@ try {
     await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return h && h.shadowRoot && h.shadowRoot.querySelector('.note') && h.shadowRoot.querySelectorAll('a.card').length >= 2; }, null, 30000);
     const hn = await p.evaluate(() => { const sr = document.getElementById('kg-yt-home').shadowRoot; return { note: (sr.querySelector('.note') || {}).textContent || '', cards: sr.querySelectorAll('a.card').length }; });
     check('3-5 home: curated videos and the one-line note under the search box', hn.cards >= 2 && /only from the channels/.test(hn.note), `${hn.cards} cards; ${hn.note}`);
-    // P2-175: Sesame Street (the old "elmo" search) is no longer curated; Numberblocks is.
-    await p.goto('https://www.youtube.com/results?search_query=numberblocks', { waitUntil: 'domcontentloaded' }).catch(() => {});
+    // P2-175: Sesame Street (the old "elmo" search) is no longer curated. P2-294: Numberblocks left the
+    // channel list too; Shaun the Sheep Official is curated for 3-5.
+    await p.goto('https://www.youtube.com/results?search_query=shaun+the+sheep', { waitUntil: 'domcontentloaded' }).catch(() => {});
     await waitFor(p, () => document.querySelectorAll('[data-kg-ok]').length >= 1, null, 20000);
     await sleep(1500);
     const cur = await p.evaluate(() => {

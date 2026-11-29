@@ -309,8 +309,10 @@ type State struct {
 	HomeworkEnd   string `json:"homeworkEnd,omitempty"`
 	Searches      bool   `json:"searches"` // search words are recorded
 	// 0.3.1 (P2-161): the topic filter is on (the parent can switch it off).
-	Topics   bool     `json:"topics"`
-	Schedule Schedule `json:"schedule"`
+	Topics bool `json:"topics"`
+	// Cats is one switch per topic (P2-294); extension 0.5.0 and later reads it.
+	Cats     map[string]bool `json:"cats"`
+	Schedule Schedule        `json:"schedule"`
 	// Setup is true until the parent finishes the first-run setup (P2-194):
 	// no limit runs yet. Extension 0.4.2 and later then sends no break
 	// reminder; older ones ignore the field.
@@ -376,6 +378,7 @@ func (s *Server) state(cfg core.Config, acct int) State {
 		Homework:        a.HomeworkActive(now),
 		Searches:        !a.SearchesOff,
 		Topics:          !a.TopicsOff,
+		Cats:            a.Cats(),
 		Schedule:        Schedule{School: DayLimits{BrowseMin: a.BrowseMin, VideoMin: a.VideoMin, Bedtime: Night(a.Bedtime)}},
 		Setup:           cfg.SetupPending,
 	}

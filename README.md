@@ -4,13 +4,14 @@ Free, open-source child-safe browsing for Windows and Linux computers: one insta
 
 Made with AI, provided without any guarantee, and supported on a voluntary basis: see [About this project](#about-this-project).
 
-Status: early (version 0.4.7). Tested in automated runs on Windows, Ubuntu and Fedora; not yet tested by families on home computers. On Linux every protected browser installs the extension by itself from its store. On Windows, Firefox installs it by itself; Chrome, Edge and Brave do not yet (see [Before it fully works on a home PC](#before-it-fully-works-on-a-home-pc)).
+Status: early (version 0.5.0). Tested in automated runs on Windows, Ubuntu and Fedora; not yet tested by families on home computers. On Linux every protected browser installs the extension by itself from its store. On Windows, Firefox installs it by itself; Chrome, Edge and Brave do not yet (see [Before it fully works on a home PC](#before-it-fully-works-on-a-home-pc)).
 
 ## What it does
 
 **On the child's Windows account** (on Linux: every account on the computer, see [Install on Linux](#install-on-linux)), checked again every 5 minutes:
 - Google safe search and YouTube Restricted Mode in Chrome, Edge and Brave; Bing safe search in Edge. In Firefox, and for Bing in Chrome and Brave, safe search comes from the family DNS filter (and from the extension once it is installed).
 - the family DNS filter (AdGuard DNS Family) in all four browsers, unless the parent switches it off
+- no search suggestions while typing in the address bar in Chrome, Edge, Brave and Firefox: the browser shows only the child's own history and bookmarks
 - no private or guest windows and no other extensions; pop-ups and notification requests are blocked; developer tools are off under 13
 - in Chrome, Edge and Brave the child also cannot delete browsing history or add browser profiles, and dangerous downloads are blocked
 - learning and play bookmarks (Khan Academy, TypingClub, TED-Ed and others)
@@ -24,12 +25,14 @@ Status: early (version 0.4.7). Tested in automated runs on Windows, Ubuntu and F
 - homework time (optional): a window on school days (Monday to Friday) when only learning sites and the parent's allowed sites open
 - "Pause the internet" for 30 minutes, 1 or 2 hours, or until 06:00 the next morning: every site shows a calm "paused" page
 - "Ask a parent" on the block page and the time-is-up page: the child can send a request (this site, or more time) with a short note; the parent answers on the parent page, or with the PIN on the spot
+- no search suggestions in the search boxes of Google, Bing, DuckDuckGo, Yahoo, Ecosia and Yandex
 - the words the child searches for on Google, Bing, DuckDuckGo, Yahoo, Ecosia, Yandex and YouTube, for the parent's report (on unless the parent switches it off; the extension's window tells the child)
-- YouTube with one search box (ours; YouTube's own search bar is hidden there and "/" goes to ours) and videos from chosen learning channels instead of the feed, and no Shorts; for ages 3 to 5, search also shows only the chosen channels. When YouTube's channel feeds do not answer, a list of recent videos built into the extension is shown instead, with the line "Showing saved videos"
-- a topic filter, "Sensitive topics", on for every age (3 to 17); the parent can switch it off. It blocks searches, pages and YouTube videos about sexual orientation, gender identity and transition, yoga and meditation practices, horoscopes, tarot and witchcraft, Halloween and horror, in English, Georgian and Russian (the newer words also in Spanish, Chinese, Greek and Serbian)
+- YouTube with one search box (ours; YouTube's own search bar is hidden there and "/" goes to ours) and videos from chosen learning channels instead of the feed, and no Shorts at any age or setting (a Shorts link opens as a normal video page, or the block page for ages 3 to 5); for ages 3 to 5, search also shows only the chosen channels. When YouTube's channel feeds do not answer, a list of recent videos built into the extension is shown instead, with the line "Showing saved videos"
+- a topic filter with six groups, all on for every age (3 to 17): sexual content (always on); sexual orientation and gender identity; violence, horror and fighting; evolution and the Big Bang; yoga and meditation practices, horoscopes, tarot, witchcraft and Halloween; pranks, conspiracies, brain-rot and dangerous challenges. The parent can switch off any group except the first, one by one. It blocks searches, pages and YouTube videos in these groups, in English, Georgian and Russian (the newer words also in Spanish, Chinese, Greek and Serbian)
 - the topic filter reads the search words, the page title and description, the main headings, the web address and YouTube titles. It uses fixed word and site lists on the PC: no AI, nothing is sent anywhere. It also sees through common spelling tricks (gaps, dots or emoji between letters, digits for letters, look-alike letters, repeated letters, hidden characters, hashtags)
 - helplines (findahelpline.com, child helplines on 116 111, Samaritans and others) are never blocked by the extension, at bedtime and in a pause too. No child screen sends children to a helpline: the topic, bedtime and pause pages say "In an emergency, call 112 from a phone" (the number for the country; the list starts at the browser's region, and the child can pick another country). A parent can allow a site with the PIN
-- social networks (TikTok, Instagram, Facebook, X, Snapchat, Reddit, Discord and others) are blocked under 13, the minimum age in their own terms; from 13 they open without the feed
+- social networks (Instagram, Facebook, X, Snapchat, Reddit, Discord, Pinterest and others) are blocked at every age. A parent can allow one with the PIN; it then opens without the feed. Short-video sites (TikTok, Likee, Triller and others) and the reels, clips and Shorts pages of other sites stay blocked even when the site is allowed
+- nothing the extension recommends (new-tab videos, the YouTube list) belongs to a blocked group
 - an ad blocker
 - learning sites do not count towards the daily time
 
@@ -37,13 +40,13 @@ Status: early (version 0.4.7). Tested in automated runs on Windows, Ubuntu and F
 
 Default daily times (a parent can change them):
 
-| Age | Browsing | Video | Bedtime |
-|---|---|---|---|
-| 3-5 | 60 min | 30 min | 19:30-07:00 |
-| 6-8 | 90 min | 45 min | 20:00-07:00 |
-| 9-12 | 120 min | 60 min | 21:00-07:00 |
-| 13-15 | 120 min | 90 min | 22:00-06:30 |
-| 16-17 | 120 min | 90 min | 23:00-06:30 |
+| Age | Browsing | Video | Bedtime | Social networks | Short video |
+|---|---|---|---|---|---|
+| 3-5 | 60 min | 30 min | 19:30-07:00 | blocked | blocked |
+| 6-8 | 90 min | 45 min | 20:00-07:00 | blocked | blocked |
+| 9-12 | 120 min | 60 min | 21:00-07:00 | blocked | blocked |
+| 13-15 | 120 min | 90 min | 22:00-06:30 | blocked | blocked |
+| 16-17 | 120 min | 90 min | 23:00-06:30 | blocked | blocked |
 
 Video time is part of browsing time, not added to it. The defaults are based on the WHO guidelines for children under 5 (2019) and the Canadian 24-Hour Movement Guidelines for ages 5 to 17.
 
@@ -52,8 +55,11 @@ Video time is part of browsing time, not added to it. The defaults are based on 
 - It covers web browsers and the PC games and chat apps listed above. Other programs are not covered.
 - On Windows a listed app is found by its file name and by the product name inside the file, so renaming it does not get round it; a changed copy is not covered. On Linux it is found by its program name, Flatpak id or snap name, so a renamed copy in a home folder is not caught. Of the listed apps only Steam, Minecraft, Discord and Telegram Desktop have Linux versions from their makers.
 - Closing Steam does not always close a game started from it, and games bought on Steam are not listed one by one. Game time counts while a listed game or launcher is open, also minimized.
+- Search suggestions are switched off, not filtered. In the search boxes of other search sites, and in browsers without the extension, the site's own suggestions can still show; on Android only the separate suggestion addresses (Google's, YouTube's, Bing's, Ecosia's, Yandex's) are blocked, not the suggestions a search site sends from its own address.
 - Pause, homework time, searches and "Ask a parent" are in the browser extension, so they work only where it is installed (see below). PC apps are closed by the service in any case.
 - Requests stay on the PC: a parent sees them on the parent page of the same computer, not on a phone.
+- The short-video rows that Google and Bing put inside their search results are not removed; opening one leads to a blocked page or a normal video page.
+- Short-video addresses on a listed social site the parent allowed (/reel, /reels, /shorts, /stories, /clips, /spotlight) open the block page, also when the site moves there inside the page without loading a new one. Short videos that play inside a feed or a post without changing the address are not caught, and on sites outside the list the extension sees only the address.
 - With "Everyone on this PC" on Windows, and always on Linux, the PC apps, the pause and the searches apply to every account, the parent's too.
 - Roblox is covered from roblox.com and from the Microsoft Store (by its install folder); Minecraft only through Mojang's own launcher, not through other launchers.
 - The child needs a standard account, not an administrator one (on Linux: no sudo). An administrator can remove it.
@@ -108,8 +114,8 @@ For advanced users, `sudo raisesteady-guard setup` in a terminal still does the 
 RaiseSteady Guard for Android (version 1.0.0, Android 10 or later) is an app the parent installs on the child's phone or tablet. No account, no cloud and no parent phone: the parent uses a PIN on the child's device. Nothing is sent to us. Status: early; tested in automated runs on Android emulators (Android 10 and 16), not yet by families on real phones.
 
 **What it does:**
-- A site filter on the whole device, run as a local VPN that sees only the names of the sites looked up (DNS): adult, gambling and filter-bypass sites are blocked; Google, Bing and DuckDuckGo use safe search; YouTube uses Restricted Mode (Google documents that this also covers the YouTube app; we test the addresses, not every video); social network sites are blocked under 13 (VK and OK under 14); sites mainly about these topics (sexuality and gender identity, horoscopes, tarot, yoga) are blocked at every age (the "Sensitive topics" switch on the parent page, as in the browser extension). The family DNS filter (AdGuard DNS Family) is on unless the parent switches it off. Helplines are never blocked. The parent can block or allow single sites.
-- Apps: each app is Allowed, on Game time or Blocked. Games start on Game time, social and chat apps start blocked under the age in their own terms, known filter-bypass apps (Tor, Psiphon, Opera with its built-in VPN) are blocked. Game time is one daily time for all of them, with a bedtime, weekend times and homework time, a warning 5 minutes before it ends, and a calm screen for the child that says why an app is closed. The parent can pause game-time apps or give 15 or 30 more minutes with the PIN.
+- A site filter on the whole device, run as a local VPN that sees only the names of the sites looked up (DNS): adult, gambling and filter-bypass sites are blocked; Google, Bing and DuckDuckGo use safe search; YouTube uses Restricted Mode (Google documents that this also covers the YouTube app; we test the addresses, not every video); social network and short-video sites are blocked at every age; sites mainly about these topics (sexuality and gender identity, horoscopes, tarot, yoga) are blocked at every age (the "Sensitive topics" switch on the parent page, as in the browser extension). The family DNS filter (AdGuard DNS Family) is on unless the parent switches it off. Helplines are never blocked. The parent can block or allow single sites.
+- Apps: each app is Allowed, on Game time or Blocked. Games start on Game time, social and short-video apps start blocked at every age, chat apps under the age in their own terms, known filter-bypass apps (Tor, Psiphon, Opera with its built-in VPN) are blocked. Game time is one daily time for all of them, with a bedtime, weekend times and homework time, a warning 5 minutes before it ends, and a calm screen for the child that says why an app is closed. The parent can pause game-time apps or give 15 or 30 more minutes with the PIN.
 - Without the PIN, the app cannot be removed (it is a device admin app) and its own pages in Settings are covered by a PIN screen: App info, its accessibility page, VPN, Private DNS, date and time, developer options and others. The Accessibility list itself stays open, so a child can always turn on TalkBack and other aids.
 - A report on the device for the parent: minutes of game time and the apps used most, today and for the last 7 days. The sites opened are not kept.
 
@@ -120,6 +126,8 @@ RaiseSteady Guard for Android (version 1.0.0, Android 10 or later) is an app the
 - protect cloned or dual apps and a work profile (they run as another user);
 - stop someone who uses USB debugging (adb) from switching it off;
 - block installing apps (new games start on Game time; use the Play Store's parental controls so new apps need your OK);
+- remove Shorts inside the YouTube app (the filter sees only site names, and Shorts use the same names as other YouTube videos);
+- remove reels inside the Instagram app once the parent has allowed Instagram (same reason);
 - filter apps that use their own encrypted DNS or fixed addresses, or see inside apps and pages;
 - keep time limits on in Advanced Protection mode (Android 16), which switches off accessibility services that are not accessibility tools;
 - close a video that keeps playing in picture-in-picture after its app left the screen (planned for 1.1).
