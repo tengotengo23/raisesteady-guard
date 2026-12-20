@@ -4,7 +4,7 @@ Free, open-source child-safe browsing for Windows and Linux computers: one insta
 
 Made with AI, provided without any guarantee, and supported on a voluntary basis: see [About this project](#about-this-project).
 
-**Development version 0.7.1** is for testing. The public desktop release is 0.5.0. A local installer still depends on the extensions distributed by the browser stores and the signed Firefox file in this repository. Check the version and last report for every browser on the parent page before relying on an installation. A browser policy alone cannot confirm that the extension is running.
+**Version 0.7.1** adds short extensions of 5, 3 and 1 minute, with bedtime as the latest possible stop. [Download the latest desktop release](https://github.com/tengotengo23/raisesteady-guard/releases/latest). Check the extension version and last report for each browser on the parent page after installation. Browser policies alone cannot confirm that the extension is running.
 
 ## Try the new family features
 
@@ -26,7 +26,7 @@ To let your child take these steps independently, turn on **Let my child take sh
 
 ### Guard AI maths preview
 
-Open **Guard AI** in the PIN-protected parent panel of a preview build. Choose the protected profile, then **Enable for this profile**. Check that the managed browser reports the 0.7.1 extension. A child can then choose **Maths** on a new tab.
+Open **Guard AI** in the PIN-protected parent panel. Choose the protected profile, then **Enable for this profile**. Check that the managed browser reports the 0.7.1 extension. A child can then choose **Maths** on a new tab.
 
 Try the equation 3 × ? + 5 = 20. If the learner enters 25 when asked to take away the extra amount, the tutor asks which operation undoes addition. Once they find the two steps themselves, a new question tests whether they can repeat the reasoning without help. A later visit starts with a fresh unaided check. In the parent view, “1 / 3” means one out of three. Another try never changes the first-try count.
 
@@ -108,7 +108,7 @@ On a home PC, Chrome, Edge and Brave install a required extension only from thei
 
 - **Linux (from 0.4.2):** Chrome, Chromium, Edge, Brave and Yandex Browser install the extension from the Chrome Web Store, and Firefox from addons.mozilla.org. Nothing is left to do by hand.
 - **Windows, Firefox:** the extension is signed by Mozilla and comes with the installer. Firefox installs it by itself the next time it starts.
-- **Windows, Chrome, Edge and Brave:** the installer sets the browser settings above, but the extension (time limits, page check, YouTube without the feed, ad blocker) does not install yet. This follows in the next Windows version.
+- **Windows, Chrome, Edge and Brave:** the installer sets browser policies. Check the version and last report on the parent page. If the extension is missing, install it from the [Chrome Web Store](https://chromewebstore.google.com/detail/kjfgpfhdfdilbkibcegclnbnlfkokcke) and check again. Time limits, page checks and YouTube controls need a working extension.
 
 ## Install on Windows
 
