@@ -66,6 +66,7 @@ func (s *Server) parentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/parent/accounts", s.post(true, s.handleAccounts))
 	mux.HandleFunc("/parent/pin", s.post(true, s.handleChangePin))
 	mux.HandleFunc("/parent/pause", s.post(true, s.handlePause))
+	mux.HandleFunc("/parent/tutor", s.post(true, s.handleTutorSettings))
 	mux.HandleFunc("/parent/news", s.post(true, s.handleNews))
 	mux.HandleFunc("/parent/request", s.post(true, s.handleRequestAnswer))
 	mux.HandleFunc("/parent/apps", s.post(true, s.handleApps))
@@ -416,7 +417,7 @@ func (s *Server) redirect(w http.ResponseWriter, r *http.Request, lang, kind, ms
 
 // Where each saved section lands in web/parent.html: its heading ("<sec>-h"), except the limits,
 // which land on their Apply now button, so its answer right below is in view (P2-271).
-var secAnchor = map[string]string{"accounts": "accounts-h", "apps": "apps-h", "limits": "limits-apply", "news": "news-h", "pause": "pause-h", "pin": "pin-h", "requests": "requests-h"}
+var secAnchor = map[string]string{"tutor": "tutor-h", "accounts": "accounts-h", "apps": "apps-h", "limits": "limits-apply", "news": "news-h", "pause": "pause-h", "pin": "pin-h", "requests": "requests-h"}
 
 func setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/parent", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode})
@@ -525,6 +526,13 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request, lang string,
 			st.Block = removeStr(st.Block, d)
 		}
 		st.FocusMode = f.Get("focusMode") == "on"
+		if f.Get("learningSettings") == "1" {
+			st.ScreenedOnly = f.Get("screenedOnly") == "on"
+			st.ShowPlayback = f.Get("showPlayback") == "on"
+			st.BlockAI = f.Get("blockAI") == "on"
+			st.FinishSelf = f.Get("finishSelf") == "on"
+			st.BibleAllowed = f.Get("bibleAllowed") == "on"
+		}
 		st.Adblock = f.Get("adblock") == "on"
 		st.FamilyDNSOff = f.Get("familyDns") != "on"
 		st.Weekend, st.Homework = wk, hw
@@ -545,6 +553,7 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request, lang string,
 		s.redirect(w, r, lang, "err", "bad_input", "a", a, "sec", "limits")
 		return
 	}
+	s.playbackToday(cfg.Accounts[i], "")
 	s.redirect(w, r, lang, "ok", "saved", "a", a, "sec", "limits")
 }
 
@@ -748,10 +757,11 @@ type newsView struct {
 	Lines           []string
 }
 
-// fillUpdate writes the version line: version, last check, last update.
-func (s *Server) fillUpdate(d *pageData, lang string) {
+// fillUpdate writes the version line and returns the expected extension
+// version. Desktop binaries may include a commit suffix, e.g. 0.5.0+abcdef.
+func (s *Server) fillUpdate(d *pageData, lang string) string {
 	if s.Update == nil {
-		return
+		return ""
 	}
 	st := s.Update()
 	when := func(t time.Time) string {
@@ -762,6 +772,11 @@ func (s *Server) fillUpdate(d *pageData, lang string) {
 	}
 	d.UpdateLine = fmt.Sprintf(T(lang, "upd_line"), st.Version, when(st.LastCheck), when(st.LastUpdate))
 	d.UpdateFailing = st.Failing
+	version, _, _ := strings.Cut(strings.TrimPrefix(st.Version, "v"), "+")
+	if !extensionVersionRe.MatchString(version) {
+		return ""
+	}
+	return version
 }
 
 // fillNews fills the news box. Nothing is read unless the parent chose "on".
@@ -773,6 +788,16 @@ func (s *Server) fillNews(d *pageData, cfg core.Config, lang string) {
 	if cfg.News != core.NewsOn {
 		d.NewsAsk = true
 		return
+	}
+	if blog, ok := s.News.(interface{ Blog(string) []news.Item }); ok {
+		d.BlogURL = "https://raisesteady.com/blogs"
+		if lang == "ka" || lang == "ru" {
+			d.BlogURL = "https://raisesteady.com/" + lang + "/blogs"
+		}
+		d.Blog = news.Visible(blog.Blog(lang), s.now().Format("2006-01-02"), cfg.NewsHidden)
+		if len(d.Blog) > 3 {
+			d.Blog = d.Blog[:3]
+		}
 	}
 	for _, it := range news.Visible(s.News.Items(), s.now().Format("2006-01-02"), cfg.NewsHidden) {
 		d.News = append(d.News, newsView{ID: it.ID, Title: it.TitleIn(lang), Lines: it.BodyLines(lang), Link: it.Link})
@@ -790,6 +815,14 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lan
 	}
 	a := strconv.Itoa(i)
 	sid := cfg.Accounts[i].SID
+	if f.Get("answer") == "revoke-video" {
+		if !s.videoPasses.revoke(cfg.Accounts[i], f.Get("id")) {
+			s.redirect(w, r, lang, "err", "req_gone", "a", a, "sec", "requests")
+			return
+		}
+		s.redirect(w, r, lang, "ok", "req_done", "a", a, "sec", "requests")
+		return
+	}
 	var req *store.Request
 	for _, q := range s.Store.Requests(sid) {
 		if q.ID == f.Get("id") {
@@ -802,9 +835,19 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lan
 		s.redirect(w, r, lang, "err", "req_gone", "a", a, "sec", "requests")
 		return
 	}
+	if req.Kind == "time" && strings.HasPrefix(ans, "finish-") {
+		n, _ := strconv.Atoi(strings.TrimPrefix(ans, "finish-"))
+		if !s.startFinish(cfg.Accounts[i], f.Get("day"), n, false, req.ID) {
+			s.redirect(w, r, lang, "err", "finishGone", "a", a, "sec", "requests")
+			return
+		}
+		s.redirect(w, r, lang, "ok", "req_done", "a", a, "sec", "requests")
+		return
+	}
 	switch {
 	case ans == "no":
 	case req.Kind == "site" && ans == "allow":
+	case req.Kind == "video" && ans == "video15" && videoIDPattern.MatchString(req.VideoID):
 	case req.Kind == "time" && (ans == "15" || ans == "30"):
 	default:
 		s.redirect(w, r, lang, "err", "bad_input", "a", a, "sec", "requests")
@@ -815,6 +858,8 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lan
 		return
 	}
 	switch ans {
+	case "video15":
+		s.videoPasses.issue(cfg.Accounts[i], req.VideoID, s.now())
 	case "allow":
 		err := s.update(func(c *core.Config) error {
 			j := indexOfSID(c, sid)
@@ -860,6 +905,9 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request, lang string,
 	acct := cfg.Accounts[i]
 	choices := map[string]string{}
 	for _, app := range s.Apps {
+		if app.Kind == "assistant" {
+			continue
+		}
 		v := f.Get("app_" + app.ID)
 		switch v {
 		case core.AppAllowed, core.AppGame, core.AppBlocked:
@@ -931,11 +979,58 @@ type tzOpt struct {
 
 type browserView struct {
 	Name, Account, State, Text string
+	Detail                     string
+	Attention                  bool
+}
+
+// Keep connection status separate from version parity. A recent report
+// records contact only. It cannot prove enforcement in a running browser.
+func browserRow(b BrowserStatus, expected, lang string) (browserView, bool) {
+	v := browserView{Name: b.Name, Account: b.Account, State: b.State}
+	if v.Account == core.AllSID {
+		v.Account = ""
+	}
+	ago := T(lang, "ago_now")
+	if b.AgoMin >= 1 {
+		ago = fmt.Sprintf(T(lang, "ago_min"), b.AgoMin)
+	}
+	switch b.State {
+	case "active":
+		v.Text = fmt.Sprintf(T(lang, "st_active"), ago)
+	case "set":
+		v.Attention = true
+		if b.AgoMin == 0 {
+			v.Text, v.Detail = T(lang, "st_set"), T(lang, "ext_open")
+			return v, true
+		}
+		v.Text = fmt.Sprintf(T(lang, "ext_stale"), ago)
+	case "waiting", "closed":
+		v.Text = T(lang, "st_"+b.State)
+		return v, true
+	default:
+		return browserView{}, false
+	}
+	switch {
+	case b.ExtensionVersion == "":
+		v.Detail, v.Attention = T(lang, "ext_unknown"), true
+	case expected == "":
+		v.Detail, v.Attention = fmt.Sprintf(T(lang, "ext_dev"), b.ExtensionVersion), true
+	case b.ExtensionVersion != expected:
+		v.Detail, v.Attention = fmt.Sprintf(T(lang, "ext_mismatch"), b.ExtensionVersion, expected), true
+	default:
+		v.Detail = fmt.Sprintf(T(lang, "ext_match"), b.ExtensionVersion)
+	}
+	if b.State == "set" {
+		v.Detail += " " + T(lang, "ext_open")
+	}
+	return v, true
 }
 
 type reqView struct {
+	Finish           *store.Finish
 	Account          int
 	ID, Kind, Domain string
+	VideoID          string
 	Text, Note, When string
 }
 
@@ -969,6 +1064,8 @@ type dayRuleView struct {
 var tzOffsets = []int{-720, -660, -600, -570, -540, -480, -420, -360, -300, -240, -210, -180, -120, -60, 0, 60, 120, 180, 210, 240, 270, 300, 330, 345, 360, 390, 420, 480, 525, 540, 570, 600, 630, 660, 720, 765, 780, 840}
 
 type pageData struct {
+	Finish               *store.Finish
+	Tutor                tutorView
 	Lang, AppName, Title string
 	Langs                []struct{ Code, Name string }
 	LoggedIn             bool
@@ -991,12 +1088,16 @@ type pageData struct {
 	WholeComputer        bool
 	// 0.3.0 (P2-160)
 	Requests      []reqView
+	VideoPasses   []reqView
 	MultiAccounts bool
 	Paused        bool
 	PausedText    string
 	Weekend       dayRuleView
 	Homework      dayRuleView
 	SearchesOn    bool
+	Today         store.DayReport
+	Playing       []string
+	CheckBrowser  bool
 	GameMin       int
 	Apps          []appView
 	Day           string
@@ -1015,6 +1116,8 @@ type pageData struct {
 	NewsBox bool // the box is on the page
 	NewsAsk bool // not chosen yet or off: explanation and "Turn on"
 	News    []newsView
+	Blog    []news.Item
+	BlogURL string
 	// The self-updater (P2-260)
 	UpdateLine    string
 	UpdateFailing bool
@@ -1042,7 +1145,7 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 		case "locked":
 			n, _ := atoiRange(q.Get("wait"), 0, 60)
 			d.Msg = fmt.Sprintf(T(lang, "locked"), n)
-		case "stale", "bad_input", "no_accounts", "pin_mismatch", "req_gone":
+		case "stale", "bad_input", "no_accounts", "pin_mismatch", "req_gone", "passInvalid", "finishGone":
 			d.Msg = T(lang, k)
 		default:
 			d.MsgKind = ""
@@ -1051,7 +1154,7 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 		d.MsgKind, d.Msg = "ok", T(lang, k)
 	}
 	switch sec := q.Get("sec"); sec {
-	case "limits", "accounts", "pin", "pause", "requests", "apps", "setup", "news":
+	case "limits", "accounts", "pin", "pause", "requests", "apps", "setup", "news", "tutor":
 		d.MsgSec = sec
 	}
 	if cfg.SetupPending {
@@ -1072,6 +1175,8 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 	}
 	acct := cfg.Accounts[i]
 	d.Account, d.Settings = i, acct.Settings
+	d.Tutor = s.tutorView(cfg, i)
+	d.Finish = s.Store.Today(acct.SID).Finish(acct, s.now())
 	d.AccountName = acct.Name
 	if acct.SID == core.AllSID {
 		d.AccountName = T(lang, "everyone")
@@ -1095,7 +1200,9 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 	d.BlockText = strings.Join(acct.Block, "\n")
 	rep, top := s.Store.Report(acct.SID, 7)
 	d.TopSites = top
-	d.Day = rep[len(rep)-1].Day
+	d.Today = rep[len(rep)-1]
+	d.Day = d.Today.Day
+	d.Playing = s.playbackToday(acct, "")
 	for _, day := range rep {
 		if day.Day == q.Get("day") {
 			d.Day = day.Day
@@ -1110,7 +1217,7 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 	}
 	s.fillExtras(&d, cfg, i, lang)
 	s.fillNews(&d, cfg, lang)
-	s.fillUpdate(&d, lang)
+	expectedExtension := s.fillUpdate(&d, lang)
 	for _, r := range Reasons {
 		if tot[r] > 0 {
 			d.ByReason = append(d.ByReason, reasonCount{Key: "reason_" + r, Count: tot[r]})
@@ -1118,23 +1225,10 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Browsers != nil {
 		for _, b := range s.Browsers() {
-			v := browserView{Name: b.Name, Account: b.Account, State: b.State}
-			switch b.State {
-			case "active":
-				ago := T(lang, "ago_now")
-				if b.AgoMin >= 1 {
-					ago = fmt.Sprintf(T(lang, "ago_min"), b.AgoMin)
-				}
-				v.Text = fmt.Sprintf(T(lang, "st_active"), ago)
-			case "set", "waiting", "closed":
-				v.Text = T(lang, "st_"+b.State)
-			default:
-				continue
+			if v, ok := browserRow(b, expectedExtension, lang); ok {
+				d.CheckBrowser = d.CheckBrowser || v.Attention
+				d.Browsers = append(d.Browsers, v)
 			}
-			if v.Account == core.AllSID {
-				v.Account = ""
-			}
-			d.Browsers = append(d.Browsers, v)
 		}
 	}
 	found := false
@@ -1171,12 +1265,20 @@ func (s *Server) fillExtras(d *pageData, cfg core.Config, i int, lang string) {
 		if a.SID == core.AllSID || name == "" {
 			name = T(lang, "your_child")
 		}
+		if pass := s.videoPasses.active(a, now); pass != nil {
+			until := time.UnixMilli(pass.Until).In(now.Location()).Format("15:04")
+			d.VideoPasses = append(d.VideoPasses, reqView{Account: j, VideoID: pass.VideoID, Text: fmt.Sprintf(T(lang, "video_active"), name, until)})
+		}
 		for _, q := range s.Store.Requests(a.SID) {
 			v := reqView{Account: j, ID: q.ID, Kind: q.Kind, Domain: q.Domain, When: q.At.In(now.Location()).Format("2006-01-02 15:04")}
 			if q.Kind == "site" {
 				v.Text = fmt.Sprintf(T(lang, "req_site"), name, q.Domain)
+			} else if q.Kind == "video" {
+				v.VideoID = q.VideoID
+				v.Text = fmt.Sprintf(T(lang, "req_video"), name)
 			} else {
 				v.Text = fmt.Sprintf(T(lang, "req_time"), name)
+				v.Finish = s.Store.Today(a.SID).Finish(a, now)
 			}
 			if q.Note != "" {
 				v.Note = fmt.Sprintf(T(lang, "req_note"), q.Note)
@@ -1205,6 +1307,9 @@ func (s *Server) fillExtras(d *pageData, cfg core.Config, i int, lang string) {
 	d.SearchesOn = !st.SearchesOff
 	d.GameMin = st.GameMinutes(s.Bands)
 	for _, app := range s.Apps {
+		if app.Kind == "assistant" {
+			continue
+		}
 		mode := st.AppMode(app, s.Bands)
 		v := appView{ID: app.ID, Name: app.Name}
 		if app.Kind == "chat" && app.MinAge > 0 {

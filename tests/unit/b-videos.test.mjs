@@ -76,12 +76,15 @@ test('mixing: one busy channel cannot fill the grid; newest first; own language 
   assert.ok(real[0].published >= real[1].published);
 });
 
-test('channels for a band: its language plus English, valid ids only', () => {
+// P2-367: channels without speech (lang 'none') join every language, and Georgian also gets the Russian cartoons.
+test('channels for a band: its language, channels without speech and English; Georgian also the Russian cartoons; valid ids only', () => {
   const data = JSON.parse(readFileSync(new URL('../../shared/channels.json', import.meta.url), 'utf8')).channels;
   const en = channelsFor(data, '3-5', 'en');
   const ru = channelsFor(data, '3-5', 'ru');
   const ka = channelsFor(data, '3-5', 'ka');
-  assert.ok(en.length > 0 && en.every((c) => c.bands.includes('3-5') && c.lang === 'en'));
+  assert.ok(en.length > 0 && en.every((c) => c.bands.includes('3-5') && (c.lang === 'en' || c.lang === 'none')));
+  assert.ok(en.some((c) => c.lang === 'en'));
+  assert.ok(ka.filter((c) => c.lang === 'ru').every((c) => c.kind === 'cartoon') && ka.some((c) => c.lang === 'ru'));
   assert.ok(ru.length > en.length && ru.some((c) => c.lang === 'ru'));
   assert.ok(ka.length > en.length && ka.some((c) => c.lang === 'ka'));
   assert.equal(channelsFor([{ id: 'bad', bands: ['3-5'], lang: 'en' }], '3-5', 'en').length, 0);

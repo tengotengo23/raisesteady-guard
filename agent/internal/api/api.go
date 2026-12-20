@@ -30,8 +30,9 @@ type BrowserStatus struct {
 	// "set" (policies written, the extension has not reported),
 	// "waiting" (policies follow at the child's next sign-in),
 	// "closed" (not supported: closed in the child's session).
-	State  string `json:"state"`
-	AgoMin int    `json:"agoMin,omitempty"`
+	State            string `json:"state"`
+	AgoMin           int    `json:"agoMin,omitempty"`
+	ExtensionVersion string `json:"extensionVersion,omitempty"`
 }
 
 // LocalAccount is a Windows account the parent may protect.
@@ -69,11 +70,13 @@ type Server struct {
 	// parent page (P2-260). Nil: no line.
 	Update func() update.Status
 
-	mu       sync.Mutex // serializes configuration changes
-	sessMu   sync.Mutex
-	sessions map[string]*session
-	rateMu   sync.Mutex
-	rate     map[string]*bucket
+	mu          sync.Mutex // serializes configuration changes
+	sessMu      sync.Mutex
+	sessions    map[string]*session
+	rateMu      sync.Mutex
+	rate        map[string]*bucket
+	videoPasses videoPasses
+	playback    playbackLog
 }
 
 const (
@@ -97,6 +100,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/v1/grant", s.api(http.MethodPost, s.handleGrant))
 	mux.HandleFunc("/v1/event", s.api(http.MethodPost, s.handleEvent))
 	mux.HandleFunc("/v1/request", s.api(http.MethodPost, s.handleRequest))
+	mux.HandleFunc("/v1/tutor", s.api(http.MethodPost, s.handleTutor))
 	s.parentRoutes(mux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -287,19 +291,27 @@ func (n Night) MarshalJSON() ([]byte, error) {
 
 // State is the /v1/state answer.
 type State struct {
-	Day             string   `json:"day"`
-	Band            string   `json:"band"`
-	Limits          Limits   `json:"limits"`
-	Used            Used     `json:"used"`
-	ExtraMin        int      `json:"extraMin"`
-	Bedtime         Night    `json:"bedtime"`
-	BedtimeActive   bool     `json:"bedtimeActive"`
-	Allow           []string `json:"allow"`
-	Block           []string `json:"block"`
-	FocusMode       bool     `json:"focusMode"`
-	Adblock         bool     `json:"adblock"`
-	SettingsVersion int      `json:"settingsVersion"`
-	Now             string   `json:"now"`
+	Finish          *store.Finish `json:"finish,omitempty"`
+	VideoRequests   bool          `json:"videoRequests,omitempty"`
+	VideoPass       *videoPass    `json:"videoPass,omitempty"`
+	Day             string        `json:"day"`
+	Band            string        `json:"band"`
+	Limits          Limits        `json:"limits"`
+	Used            Used          `json:"used"`
+	ExtraMin        int           `json:"extraMin"`
+	Bedtime         Night         `json:"bedtime"`
+	BedtimeActive   bool          `json:"bedtimeActive"`
+	Allow           []string      `json:"allow"`
+	Block           []string      `json:"block"`
+	Tutor           bool          `json:"tutor,omitempty"`
+	ShowPlayback    bool          `json:"showPlayback"`
+	BlockAI         bool          `json:"blockAI"`
+	ScreenedOnly    bool          `json:"screenedOnly"`
+	BibleAllowed    bool          `json:"bibleAllowed"`
+	FocusMode       bool          `json:"focusMode"`
+	Adblock         bool          `json:"adblock"`
+	SettingsVersion int           `json:"settingsVersion"`
+	Now             string        `json:"now"`
 	// 0.3.0 (P2-160). Limits and Bedtime above are today's (weekend aware);
 	// Bedtime is the night that matters now (last night's in its morning part).
 	Paused        bool   `json:"paused"`
@@ -373,6 +385,8 @@ func (s *Server) state(cfg core.Config, acct int) State {
 		BedtimeActive: a.BedtimeActiveAt(now),
 		Allow:         nz(a.Allow), Block: nz(a.Block),
 		FocusMode: a.FocusMode, Adblock: a.Adblock,
+		Tutor:        tutorActive(cfg, acct, now),
+		ShowPlayback: a.ShowPlayback, BlockAI: a.BlockAI, ScreenedOnly: a.ScreenedOnly, BibleAllowed: a.BibleAllowed,
 		SettingsVersion: cfg.SettingsVersion,
 		Now:             now.Format(time.RFC3339),
 		Homework:        a.HomeworkActive(now),
@@ -388,6 +402,11 @@ func (s *Server) state(cfg core.Config, acct int) State {
 	if st.Homework {
 		st.HomeworkEnd = a.Homework.End
 	}
+	if !cfg.SetupPending {
+		st.Finish = d.Finish(a, now)
+		st.VideoRequests = true
+		st.VideoPass = s.videoPasses.active(a, now)
+	}
 	if a.Weekend.On {
 		st.Schedule.Weekend = &DayLimits{BrowseMin: a.Weekend.BrowseMin, VideoMin: a.Weekend.VideoMin, Bedtime: Night(a.Weekend.Bedtime)}
 	}
@@ -402,15 +421,19 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request, cfg core.Co
 }
 
 var browserRe = regexp.MustCompile(`^[a-z]{1,16}$`)
+var extensionVersionRe = regexp.MustCompile(`^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2,3}$`)
 
 func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request, cfg core.Config, acct int) {
 	var in struct {
-		Browser     string         `json:"browser"`
-		BrowseSec   int            `json:"browseSec"`
-		VideoSec    int            `json:"videoSec"`
-		LearningSec int            `json:"learningSec"`
-		Domains     map[string]int `json:"domains"`
-		Searches    map[string]int `json:"searches"`
+		ExtensionVersion string `json:"extensionVersion"`
+
+		Browser      string         `json:"browser"`
+		BrowseSec    int            `json:"browseSec"`
+		VideoSec     int            `json:"videoSec"`
+		LearningSec  int            `json:"learningSec"`
+		PlayingVideo string         `json:"playingVideo"`
+		Domains      map[string]int `json:"domains"`
+		Searches     map[string]int `json:"searches"`
 	}
 	if err := decode(r, &in); err != nil || !browserRe.MatchString(in.Browser) {
 		jsonErr(w, http.StatusBadRequest, "body")
@@ -425,8 +448,15 @@ func (s *Server) handleUsage(w http.ResponseWriter, r *http.Request, cfg core.Co
 	if cfg.Accounts[acct].SearchesOff {
 		searches = nil // switched off: nothing is recorded
 	}
+	// Keep counting time for older or unrecognised builds, but never present
+	// arbitrary client text to the parent as a version.
+	if !extensionVersionRe.MatchString(in.ExtensionVersion) {
+		in.ExtensionVersion = ""
+	}
+	s.playbackToday(cfg.Accounts[acct], in.PlayingVideo)
 	s.Store.AddUsage(cfg.Accounts[acct].SID, store.Usage{
-		Browser: in.Browser, BrowseSec: in.BrowseSec, VideoSec: in.VideoSec, LearningSec: in.LearningSec, Domains: in.Domains, Searches: searches,
+		ExtensionVersion: in.ExtensionVersion,
+		Browser:          in.Browser, BrowseSec: in.BrowseSec, VideoSec: in.VideoSec, LearningSec: in.LearningSec, Domains: in.Domains, Searches: searches,
 	})
 	writeJSON(w, http.StatusOK, s.state(cfg, acct))
 }
@@ -468,10 +498,21 @@ func (s *Server) handlePin(w http.ResponseWriter, r *http.Request, cfg core.Conf
 	}
 }
 
+// Re-read consent and the schedule under the same lock as parent changes.
+func (s *Server) startFinish(a core.Account, day string, minutes int, self bool, requestID string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.Config()
+	i, ok := c.AccountByToken(a.Token)
+	return ok && !c.SetupPending && c.Accounts[i].SID == a.SID && s.Store.StartFinish(c.Accounts[i], day, minutes, self, requestID)
+}
+
 func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request, cfg core.Config, acct int) {
 	var in struct {
+		VideoID string `json:"videoId"`
 		Pin     string `json:"pin"`
 		Kind    string `json:"kind"`
+		Day     string `json:"day"`
 		Minutes int    `json:"minutes"`
 		Domain  string `json:"domain"`
 	}
@@ -481,20 +522,34 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request, cfg core.Co
 	}
 	dom := core.NormalizeDomain(in.Domain)
 	switch {
+	case in.Kind == "finish" && !cfg.SetupPending && (in.Minutes == 5 || in.Minutes == 3 || in.Minutes == 1):
 	case in.Kind == "extra" && in.Minutes >= 1 && in.Minutes <= 120:
 	case in.Kind == "allow" && dom != "":
+	case in.Kind == "video" && in.Domain == "" && in.Minutes == 0 && videoIDPattern.MatchString(in.VideoID) && !cfg.SetupPending:
 	case in.Kind == "resume":
 	default:
 		jsonErr(w, http.StatusBadRequest, "grant")
 		return
 	}
-	if !s.checkPin(w, cfg, acct, in.Pin, http.StatusForbidden) {
+	self := in.Kind == "finish" && in.Pin == ""
+	if self && !cfg.Accounts[acct].FinishSelf {
+		jsonErr(w, http.StatusForbidden, "finish")
+		return
+	}
+	if !self && !s.checkPin(w, cfg, acct, in.Pin, http.StatusForbidden) {
 		return
 	}
 	sid := cfg.Accounts[acct].SID
-	if in.Kind == "extra" {
+	if in.Kind == "finish" {
+		if !s.startFinish(cfg.Accounts[acct], in.Day, in.Minutes, self, "") {
+			jsonErr(w, http.StatusConflict, "finish")
+			return
+		}
+	} else if in.Kind == "extra" {
 		s.Store.AddExtra(sid, in.Minutes)
 		_ = s.Store.Save()
+	} else if in.Kind == "video" {
+		s.videoPasses.issue(cfg.Accounts[acct], in.VideoID, s.now())
 	} else if in.Kind == "resume" {
 		err := s.update(func(c *core.Config) error {
 			i := indexOfSID(c, sid)
@@ -536,7 +591,7 @@ func (s *Server) handleGrant(w http.ResponseWriter, r *http.Request, cfg core.Co
 }
 
 // Reasons are the blocked-page reasons the extension reports, in report order.
-var Reasons = []string{"adult", "gambling", "bypass", "social", "content", "topic", "video", "time", "bedtime", "homework", "paused", "parent"}
+var Reasons = []string{"ai", "adult", "gambling", "bypass", "social", "content", "topic", "video", "time", "bedtime", "homework", "paused", "parent"}
 
 var reasons = func() map[string]bool {
 	m := map[string]bool{}
@@ -561,12 +616,13 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request, cfg core.Co
 }
 
 // handleRequest records a request from the child (P2-160, F6): a site to
-// allow, or more time. It needs only the account token, never the PIN.
+// allow, one video, or more time. It needs only the account token, never the PIN.
 func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, cfg core.Config, acct int) {
 	var in struct {
-		Kind   string `json:"kind"`
-		Domain string `json:"domain"`
-		Note   string `json:"note"`
+		VideoID string `json:"videoId"`
+		Kind    string `json:"kind"`
+		Domain  string `json:"domain"`
+		Note    string `json:"note"`
 	}
 	if err := decode(r, &in); err != nil || len(in.Note) > 4*store.MaxNoteLen {
 		jsonErr(w, http.StatusBadRequest, "body")
@@ -575,6 +631,7 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, cfg core.
 	dom := core.NormalizeDomain(in.Domain)
 	switch {
 	case in.Kind == "site" && dom != "":
+	case in.Kind == "video" && in.Domain == "" && videoIDPattern.MatchString(in.VideoID) && !cfg.SetupPending:
 	case in.Kind == "time":
 		dom = ""
 	default:
@@ -587,7 +644,12 @@ func (s *Server) handleRequest(w http.ResponseWriter, r *http.Request, cfg core.
 	}
 	// Kept in memory (the parent page sees it at once) and written by the
 	// agent's one-minute save, as usage is.
-	dup := s.Store.AddRequest(cfg.Accounts[acct].SID, in.Kind, dom, in.Note)
+	var dup bool
+	if in.Kind == "video" {
+		dup = s.Store.AddVideoRequest(cfg.Accounts[acct].SID, in.VideoID, in.Note)
+	} else {
+		dup = s.Store.AddRequest(cfg.Accounts[acct].SID, in.Kind, dom, in.Note)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "dup": dup})
 }
 

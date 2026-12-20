@@ -123,7 +123,9 @@
       const vs = variants(text);
       const out = [];
       for (const t of terms) {
-        if (vs.some((s) => t.re.test(s) && !(t.unless && t.unless.test(s)))) out.push({ id: t.id, w: t.w, cat: t.cat });
+        // the unless is read in every form of the text: a fold can change the cancelling words ("tale!" -> "talei") and not the term (P2-367)
+        if (t.unless && vs.some((s) => t.unless.test(s))) continue;
+        if (vs.some((s) => t.re.test(s))) out.push({ id: t.id, w: t.w, cat: t.cat });
       }
       return out;
     }

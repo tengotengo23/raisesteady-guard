@@ -1,6 +1,8 @@
-// New tab: greeting, time left, a safe search box, the band's bookmarks, then curated videos.
+// New tab: greeting, time left, safe search, age-based activities, bookmarks and curated videos.
 import { loadI18n, applyI18n, fmtMinutes } from '../ui/i18n.js';
-import { getStatus, bandBookmarks, bookmarkTiles, setMeter } from '../ui/page.js';
+import { api, getStatus, bandBookmarks, bookmarkTiles, setMeter } from '../ui/page.js';
+import { hostOf, inDomains } from '../background/domains.js';
+import { setupLearning } from '../ui/learn.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,6 +12,8 @@ function greeting(t) {
 }
 
 function showTime(t, s) {
+  $('finishTime').hidden = !s.finish?.until;
+  if (s.finish?.until) $('finishTime').textContent = t('finishOn', {time:s.finish.time});
   const extra = s.extraMin || 0;
   const rows = [['browse', s.browseLeftSec, s.limits.browseMin], ['video', s.videoLeftSec, s.limits.videoMin]];
   for (const [k, left, min] of rows) {
@@ -19,29 +23,63 @@ function showTime(t, s) {
 }
 
 async function main() {
-  const t = await loadI18n('core');
+  const [t, learn] = await Promise.all([loadI18n('core'), loadI18n('learn')]);
   applyI18n(t);
+  const updateLearning = setupLearning(learn);
   $('greet').textContent = greeting(t);
-  const s = await getStatus();
-  if (!s) return;
-  showTime(t, s);
-  setInterval(async () => { const n = await getStatus(); if (n) showTime(t, n); }, 30000);
+  let latest = 0, view;
+  async function refresh() {
+    const request = ++latest;
+    const state = await getStatus();
+    if (request !== latest) return;
+    if (state) showTime(t, state);
+    updateLearning(state);
 
-  const list = await bandBookmarks(s.config.ageBand, t.lang, 12);
-  if (list.length) { $('tiles').replaceChildren(bookmarkTiles(list, t)); $('marks').hidden = false; }
-
-  // The chosen videos come from YouTube, so they follow the YouTube focus switch:
-  // with focus mode off the new tab page loads nothing from YouTube.
-  if (s.config.focusMode !== false) try {
-    const mod = await import('../ui/video-grid.js');
-    if (typeof mod.renderVideoGrid === 'function') {
-      $('vids').hidden = false;
-      await mod.renderVideoGrid($('videoGrid'), { ageBand: s.config.ageBand, lang: t.lang, limit: 8 });
-      if (!$('videoGrid').childElementCount) $('vids').hidden = true;
+    const stopped = !state || state.paused || state.bedtimeActive;
+    $('hold').hidden = !state || !stopped;
+    if (state && stopped) {
+      $('hold').textContent = state.bedtimeActive ? t('r_bedtime_t')
+        : state.pausedUntil ? t('r_paused_t', { until: state.pausedUntil }) : t('r_paused_b');
     }
-  } catch {
-    $('vids').hidden = true; // videos are optional; the page works without them
+    $('honestPlayback').hidden = !state?.showPlayback;
+    const learningOnly = !!(state?.homework || state?.timeOver);
+    $('search').hidden = stopped || learningOnly;
+    const videos = !stopped && !learningOnly && !state.videoOver && !state.youtubeBlocked && state.config.focusMode !== false;
+    const ageBand = state?.config.ageBand;
+    const key = [ageBand, stopped, learningOnly, videos, state?.libraryBlocked, state?.youtubeBlocked, state?.bibleAllowed].join('/');
+    if (key === view?.key) return;
+    const current = { key };
+    view = current;
+    // Remove previous recommendations before any asynchronous reads after a settings change.
+    $('marks').hidden = $('vids').hidden = true;
+    $('tiles').replaceChildren();
+    $('videoGrid').replaceChildren();
+    if (stopped) return;
+    const blocked = [];
+    if (state.libraryBlocked) blocked.push('raisesteady.com');
+    if (state.youtubeBlocked) blocked.push('youtube.com', 'youtu.be');
+    const marks = await bandBookmarks(ageBand, t.lang, 12, { learningOnly });
+    if (current !== view) return;
+    const list = marks.filter(b => !inDomains(hostOf(b.url), blocked));
+    if (list.length) { $('tiles').replaceChildren(bookmarkTiles(list, t)); $('marks').hidden = false; }
+
+    if (!videos) return;
+    try {
+      const { renderVideoGrid } = await import('../ui/video-grid.js');
+      if (current !== view) return;
+      const grid = document.createElement('div');
+      await renderVideoGrid(grid, { ageBand, lang: t.lang, limit: 8 });
+      if (current !== view || !grid.childElementCount) return;
+      $('videoGrid').replaceChildren(...grid.childNodes);
+      $('vids').hidden = false;
+    } catch { /* Videos are optional. The page works without them. */ }
   }
+  api.runtime.onMessage.addListener(msg => {
+    if (msg?.type === 'kg:core:config-changed' || msg?.type === 'kg:page:rules') refresh();
+  });
+  setInterval(refresh, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  await refresh();
 }
 
 main();

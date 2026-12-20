@@ -14,10 +14,17 @@ export const VIDEO_DOMAINS = [
   'youtube.com', 'youtu.be', 'youtube-nocookie.com', 'vimeo.com', 'dailymotion.com', 'twitch.tv',
   'tiktok.com', 'rumble.com', 'bilibili.com', 'kick.com', 'rutube.ru', 'vkvideo.ru', 'myvideo.ge',
 ];
+// Dedicated assistant domains only. Ordinary web search and unrelated services stay available.
+export const AI_DOMAINS = [
+  'chatgpt.com', 'chat.openai.com', 'claude.ai', 'gemini.google.com', 'aistudio.google.com',
+  'copilot.microsoft.com', 'grok.com', 'perplexity.ai', 'poe.com', 'chat.deepseek.com',
+  'character.ai', 'replika.com', 'meta.ai', 'chat.mistral.ai', 'chat.qwen.ai', 'you.com',
+  'chat.z.ai', 'kimi.com', 'cici.com', 'brainly.com', 'photomath.com', 'mathway.com',
+];
 const LOCAL = ['127.0.0.1', 'localhost'];
 const ALL_TYPES = ['main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font', 'object', 'xmlhttprequest', 'ping', 'media', 'websocket', 'other'];
 const NOT_MAIN = ALL_TYPES.filter((t) => t !== 'main_frame');
-export const RULE_ID = { bedtime: 1, time: 2, videoMain: 3, videoFrame: 4, paused: 5, homework: 6, helpline: 7, shorts: 8, allow: 10, blockMain: 11, blockSub: 12, content: 20, topic: 21, values: 22, learnPath: 30, contentUrl: 1000 };
+export const RULE_ID = { bedtime: 1, time: 2, videoMain: 3, videoFrame: 4, paused: 5, homework: 6, helpline: 7, shorts: 8, aiMain: 13, aiFrame: 14, ytDirect: 15, ytFrame: 16, allow: 10, blockMain: 11, blockSub: 12, content: 20, topic: 21, values: 22, learnPath: 30, contentUrl: 1000 };
 const MAX_URL_RULES = 500;
 // urlFilter treats * ^ | as special; such rare URLs are left to the page check, which runs again on load.
 const plainUrl = (k) => !!k && !/[*^|]/.test(k);
@@ -45,9 +52,22 @@ export function buildRules(s) {
   if (s.bedtime) {
     rules.push({ id: RULE_ID.bedtime, priority: 300, action: page('bedtime'), condition: { resourceTypes: ['main_frame'], excludedRequestDomains: LOCAL } });
   }
+  if (s.blockAI) {
+    rules.push({ id: RULE_ID.aiMain, priority: 280, action: page('ai'),
+      condition: { resourceTypes: ['main_frame'], requestDomains: AI_DOMAINS } });
+    rules.push({ id: RULE_ID.aiFrame, priority: 280, action: { type: 'block' },
+      condition: { resourceTypes: NOT_MAIN, requestDomains: AI_DOMAINS } });
+  }
   if (s.homework) {
     const open = [...learning, ...(s.allow || []).filter((d) => !block.includes(d))];
     rules.push({ id: RULE_ID.homework, priority: 250, action: page('homework'), condition: { resourceTypes: ['main_frame'], excludedRequestDomains: [...LOCAL, ...open] } });
+  }
+  if (s.shorts === 'block') {
+    // Embedded players and alternative live/clip endpoints lack the watch-page check.
+    rules.push({ id: RULE_ID.ytFrame, priority: 275, action: { type: 'block' },
+      condition: { resourceTypes: ['sub_frame'], requestDomains: ['youtube.com', 'youtube-nocookie.com', 'youtu.be'] } });
+    rules.push({ id: RULE_ID.ytDirect, priority: 275, action: page('curated'),
+      condition: { resourceTypes: ['main_frame'], regexFilter: '^https?://([a-z0-9-]+\\.)?youtube(-nocookie)?\\.com/(embed|live|clip|v)/' } });
   }
   if (s.shorts === 'watch') {
     rules.push({ id: RULE_ID.shorts, priority: 270, action: { type: 'redirect', redirect: { regexSubstitution: 'https://www.youtube.com/watch?v=\\1' } },
@@ -105,7 +125,9 @@ export function reasonFor(host, s, url) {
   if (inDomains(host, s.helplines || [])) return null;
   if (s.paused) return 'paused';
   if (s.bedtime) return 'bedtime';
+  if (s.blockAI && inDomains(host, AI_DOMAINS)) return 'ai';
   if (s.shorts === 'block' && url && /^https:\/\/(?:www\.|m\.)?youtube\.com\/shorts\//.test(url)) return 'shorts';
+  if (s.shorts === 'block' && url && /^https?:\/\/([a-z0-9-]+\.)?youtube(-nocookie)?\.com\/(embed|live|clip|v)\//i.test(url)) return 'curated';
   const learn = { hosts: s.learning || [], paths: s.learningPaths || [] };
   const learningPage = inDomains(host, learn.hosts) || !!(url && isLearningUrl(url, learn));
   if (s.homework && !learningPage && !(inDomains(host, s.allow) && !inDomains(host, s.block))) return 'homework';

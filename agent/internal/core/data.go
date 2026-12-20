@@ -99,7 +99,7 @@ type UnsupportedList struct {
 type PCApp struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Kind is "game" or "chat".
+	// Kind is "game", "chat" or "assistant". The family AI switch controls assistants.
 	Kind string `json:"kind"`
 	// MinAge (chat apps) is the minimum age in the app's own terms.
 	MinAge       int      `json:"minAge,omitempty"`

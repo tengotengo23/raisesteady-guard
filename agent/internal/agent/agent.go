@@ -136,6 +136,9 @@ func Load(sys System, data *core.Data, p Paths, now func() time.Time) (*Agent, e
 		return nil, err
 	}
 	a.Store = st
+	if err := st.Save(); err != nil {
+		a.logf("save pruned usage: %v", err)
+	}
 	a.Lock = &core.Lockout{Path: p.Lockout, Now: a.Local}
 	a.Guard = &guard.Guard{Sys: sys.GuardSys(), List: data.Unsupported, Protected: a.Protected, Now: now}
 	if c, ok := sys.(interface {
@@ -467,9 +470,13 @@ func (a *Agent) BrowserStatus() []api.BrowserStatus {
 			if applied[root] {
 				b.State = "set"
 			}
-			if t, ok := a.Store.LastSeen(acct.SID, f.ID); ok && now.Sub(t) <= ActiveWithin {
-				b.State = "active"
-				b.AgoMin = int(now.Sub(t) / time.Minute)
+			if c, ok := a.Store.LastContact(acct.SID, f.ID); ok && !c.At.After(now) {
+				age := now.Sub(c.At)
+				b.AgoMin = int(age / time.Minute)
+				b.ExtensionVersion = c.ExtensionVersion
+				if age <= ActiveWithin {
+					b.State = "active"
+				}
 			}
 			supported = append(supported, b)
 		}
@@ -524,7 +531,7 @@ func (a *Agent) Run(ctx context.Context, logon <-chan string) {
 	defer guardT.Stop()
 	defer saveT.Stop()
 	var retry <-chan time.Time
-	lastPrune := a.now()
+	lastPrune := store.DayKey(a.Local())
 	for {
 		select {
 		case <-ctx.Done():
@@ -552,12 +559,12 @@ func (a *Agent) Run(ctx context.Context, logon <-chan string) {
 				a.logf("guard: %v", err)
 			}
 		case <-saveT.C:
+			if day := store.DayKey(a.Local()); day != lastPrune {
+				a.Store.Prune(nil)
+				lastPrune = day
+			}
 			if err := a.Store.Save(); err != nil {
 				a.logf("save usage: %v", err)
-			}
-			if a.now().Sub(lastPrune) > 24*time.Hour {
-				a.Store.Prune(nil)
-				lastPrune = a.now()
 			}
 		}
 	}

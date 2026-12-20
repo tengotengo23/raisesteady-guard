@@ -106,7 +106,7 @@
   // ---- video heartbeat (every frame) ----
   const HEARTBEAT_MS = 15000;
   const seen = new Set();
-  let lastSent = 0, lastState = false, over = false;
+  let lastSent = 0, lastState = false, lastWatch = false, over = false;
   const audible = (v) => !v.muted && v.volume > 0;
   const visible = (v) => v.offsetWidth >= 2 && v.offsetHeight >= 2 && document.visibilityState === 'visible';
   const playing = (v) => v.isConnected && !v.paused && !v.ended && v.readyState > 2 && (audible(v) || visible(v));
@@ -121,10 +121,14 @@
   function report(force) {
     const now = Date.now();
     const state = anyPlaying();
-    if (!force && state === lastState && (!state || now - lastSent < HEARTBEAT_MS)) return;
+    const player = isTop && state && location.pathname === '/watch' &&
+      document.querySelector('#movie_player:not(.ad-showing) video.html5-main-video');
+    const watchPlaying = !!player && visible(player) && playing(player);
+    if (!force && state === lastState && watchPlaying === lastWatch && (!state || now - lastSent < HEARTBEAT_MS)) return;
     lastState = state;
+    lastWatch = watchPlaying;
     lastSent = now;
-    send({ type: 'kg:core:video', playing: state }).then((r) => {
+    send({ type: 'kg:core:video', playing: state, watchPlaying }).then((r) => {
       if (r && r.videoOver) { over = true; pauseAll(); }
       else if (r) over = false;
     });

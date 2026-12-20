@@ -188,6 +188,21 @@ jobs:
           grep -q "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
           KG_VERSION="${TAG#v}" NFPM="$(go env GOPATH)/bin/nfpm" bash tools/build-linux.sh
 
+      # Unlike a development build this tag must be installable now. The
+      # Linux build above also prepares the embedded data for the Go tests.
+      - name: Require current browser stores and matching bundled Firefox extension
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          jq -e --arg v "$version" '.version == $v' ext/manifest.json
+          firefox_id="$(jq -er '.firefox.id' shared/ext-ids.json)"
+          unzip -p signed/raisesteady-guard-firefox.xpi manifest.json |
+            jq -e --arg v "$version" --arg id "$firefox_id" \
+              '.version == $v and .browser_specific_settings.gecko.id == $id'
+          KG_ONLINE=1 KG_EXPECT_EXT_VERSION="$version" \
+            go -C agent test ./internal/core -run '^TestStoresPublishTheseIDs$' -count=1 -v
+
       - name: Keep the packages for the publish job
         uses: actions/upload-artifact@v4
         with:

@@ -1,7 +1,31 @@
 {
   "version": 1,
-  "note": "PC games and chat apps the agent can count and close (P2-160). Each protected account sets every app to allowed, game (counts towards the daily game time) or blocked. Defaults: games on game time; chat apps blocked under minAge, allowed from it. minAge comes from the app's own terms (checked 4 Nov 2026, URL in terms). Matching works like unsupported-browsers.json: on Windows by exe name, by the ProductName in the file's version info, or by a part of the path (lower case, backslashes); on Linux by program name (linuxExe), Flatpak app id or snap name. Only processes in a protected account's own session are touched. Launchers count as game time while they are open, also minimized. Closing Steam does not always close a game started from it; games bought on Steam are not listed one by one. Apps with no Linux version from their maker have no Linux entries.",
+  "note": "PC games, chat apps and named desktop assistants the agent can count and close (P2-160). The blockAI switch covers assistants. Each protected account sets each other app to allowed, game (counts towards the daily game time) or blocked. Defaults: games on game time; chat apps blocked under minAge, allowed from it. minAge comes from the app's own terms (checked 4 Nov 2026, URL in terms). Matching works like unsupported-browsers.json: on Windows by exe name, by the ProductName in the file's version info, or by a part of the path (lower case, backslashes); on Linux by program name (linuxExe), Flatpak app id or snap name. Only processes in a protected account's own session are touched. Launchers count as game time while they are open, also minimized. Closing Steam does not always close a game started from it; games bought on Steam are not listed one by one. A Linux name can also identify an unofficial desktop client. Only exact listed identifiers are covered.",
   "apps": [
+    {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "kind": "assistant",
+      "exe": ["ChatGPT.exe"],
+      "product": ["ChatGPT"],
+      "linuxExe": ["chatgpt-desktop"]
+    },
+    {
+      "id": "claude",
+      "name": "Claude Desktop",
+      "kind": "assistant",
+      "exe": ["Claude.exe"],
+      "product": ["Claude"],
+      "linuxExe": ["claude-desktop"]
+    },
+    {
+      "id": "lmstudio",
+      "name": "LM Studio",
+      "kind": "assistant",
+      "exe": ["LM Studio.exe"],
+      "product": ["LM Studio"],
+      "linuxExe": ["lm-studio", "lmstudio"]
+    },
     {
       "id": "roblox",
       "name": "Roblox",

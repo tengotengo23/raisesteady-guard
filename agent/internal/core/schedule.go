@@ -128,6 +128,12 @@ func (s *Settings) GameMinutes(bands *Bands) int {
 // AppMode is what an app may do in this account: the parent's choice, else
 // game time for games, and for chat apps blocked under their minimum age.
 func (s *Settings) AppMode(app PCApp, bands *Bands) string {
+	if app.Kind == "assistant" {
+		if s.BlockAI {
+			return AppBlocked
+		}
+		return AppAllowed
+	}
 	if m, ok := s.Apps[app.ID]; ok {
 		return m
 	}

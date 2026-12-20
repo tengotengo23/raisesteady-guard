@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// RaiseSteady Guard: builds shared/videos.json, the built-in list of recent videos of the curated
-// channels (shared/channels.json). The extension shows it when YouTube's channel feeds do not answer
-// (they answer 404 on and off) and merges it with the feeds when they do (P2-161, Y2).
+// RaiseSteady Guard: builds the list of recent videos of the curated channels (shared/channels.json).
+// Run with --out: tools/screen-videos.mjs then checks every video and writes shared/videos.json, the only list
+// the extension shows (since P2-367 it reads no channel feeds at run time).
 //
 // Reads each channel's public Videos tab with tools/yt-public.mjs (our own reader of the page's data; P2-175),
 // or, with YTDLP set, with yt-dlp (https://github.com/yt-dlp/yt-dlp, Unlicense) as before:
@@ -10,7 +10,9 @@
 // Only its JSON output is read (id, title, approximate date, live status). No API key; build time only.
 // The Videos tab lists no Shorts. Titles on the topic list (shared/topics.json) are left out.
 //
-// Usage: node tools/update-videos.mjs [--per 12] [--cache dir] [--offline]   (YTDLP=/path/to/yt-dlp to use yt-dlp)
+// Usage: node tools/update-videos.mjs --out file [--per 12] [--cache dir] [--offline]   (YTDLP=/path/to/yt-dlp to use yt-dlp)
+//   --out file  : write the candidates there (required; never shared/videos.json, which only tools/screen-videos.mjs
+//                 writes); the extension build refuses a list that was not screened (P2-367)
 //   --cache dir : keep each channel's raw answer there (re-runs read it instead of asking again)
 //   --offline   : build from the cache only
 // A channel that fails is reported and kept from the previous shared/videos.json when it has one (topic titles
@@ -24,8 +26,13 @@ import { channelVideos, agoToDate } from './yt-public.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHARED = path.join(ROOT, 'shared');
-const OUT = path.join(SHARED, 'videos.json');
 const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
+const SHIPPED = path.join(SHARED, 'videos.json');
+const OUT = path.resolve(arg('--out', ''));
+if (!arg('--out', '') || OUT === SHIPPED) {
+  console.error('[update-videos] --out <file> is required, and it may not be shared/videos.json: tools/screen-videos.mjs --in <file> writes that list (P2-367)');
+  process.exit(1);
+}
 const PER = Math.max(1, Math.min(30, Number(arg('--per', 12)) || 12));
 const CACHE = arg('--cache', '');
 const OFFLINE = process.argv.includes('--offline');
@@ -42,7 +49,7 @@ const topics = globalThis.KGTopics.create(JSON.parse(fs.readFileSync(path.join(S
 
 const channels = (JSON.parse(fs.readFileSync(path.join(SHARED, 'channels.json'), 'utf8')).channels || []).filter((c) => CH_RE.test(c.id));
 let previous = {};
-try { previous = JSON.parse(fs.readFileSync(OUT, 'utf8')).channels || {}; } catch { /* first run */ }
+try { previous = JSON.parse(fs.readFileSync(SHIPPED, 'utf8')).channels || {}; } catch { /* first run */ }
 if (CACHE) fs.mkdirSync(CACHE, { recursive: true });
 
 function runYtdlp(id) {
@@ -123,5 +130,5 @@ for (const c of channels) if (result[c.id]) ordered[c.id] = result[c.id];
 const total = Object.values(ordered).reduce((n, v) => n + v.length, 0);
 const body = { version: 1, note: 'Built by tools/update-videos.mjs from each channel\'s public Videos tab. Never edit by hand.', built: new Date().toISOString().slice(0, 10), channels: ordered };
 fs.writeFileSync(OUT, JSON.stringify(body, null, 1) + '\n');
-console.log(`[update-videos] ${Object.keys(ordered).length}/${channels.length} channels, ${total} videos -> shared/videos.json`);
+console.log(`[update-videos] ${Object.keys(ordered).length}/${channels.length} channels, ${total} videos -> ${path.relative(ROOT, OUT)} (not screened yet: run tools/screen-videos.mjs)`);
 if (failed.length) console.log(`[update-videos] failed (${failed.length}):\n  ${failed.join('\n  ')}`);

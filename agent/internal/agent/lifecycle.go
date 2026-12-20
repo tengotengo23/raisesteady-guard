@@ -139,6 +139,7 @@ func Install(sys System, svc Services, data *core.Data, p Paths, o InstallOption
 	if haveOld {
 		if old.InstallID != "" {
 			cfg.InstallID = old.InstallID
+			cfg.TutorPass = old.TutorPass
 		}
 		if core.ValidOffset(old.UTCOffsetMin) {
 			cfg.UTCOffsetMin = old.UTCOffsetMin

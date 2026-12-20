@@ -45,7 +45,21 @@
     if (domKeys.length && elapsedMs > 1500) return 'block';
     return elapsedMs > waitMs ? 'block' : 'wait';
   }
-  if (typeof document === 'undefined') { globalThis.__kgFocusYt = { pageKind, channelKey, curatedVerdict }; return; }
+  /**
+   * P2-367 (review M2): the 3-5 pages with the background's screened list (screenedOnly). A search result shows only
+   * when its channel is picked and the video passed the screen; a watch page plays only a video that passed.
+   * allowed, blocked: Sets of video ids. byChannel(): the channel verdict, used only without a screened list.
+   */
+  function curatedItemOk({ channelOk, shorts = false, vid = '', allowed, blocked, screenedOnly = false }) {
+    if (!channelOk || shorts || (vid && blocked && blocked.has(vid))) return false;
+    return screenedOnly ? !!(vid && allowed && allowed.has(vid)) : true;
+  }
+  function curatedWatchVerdict({ vid, allowed, blocked, screenedOnly = false, byChannel }) {
+    if (blocked && blocked.has(vid)) return 'block';
+    if (allowed && allowed.has(vid)) return 'ok';
+    return screenedOnly ? 'block' : byChannel();
+  }
+  if (typeof document === 'undefined') { globalThis.__kgFocusYt = { pageKind, channelKey, curatedVerdict, curatedItemOk, curatedWatchVerdict }; return; }
 
   const de = document.documentElement;
   if (!de || de.hasAttribute('data-kg-yt')) return;
@@ -64,7 +78,7 @@
 
   // Optimistic until storage answers: focus on, so the feed never flashes.
   let st = { focusMode: true, ageBand: null, youtubeMode: 'focus', kids: true, lang: 'en' };
-  let known = false, strings = null, curated = null, curatedVids = new Set(), lastUrl = '', vidsFor = '';
+  let known = false, strings = null, curated = null, curatedVids = new Set(), curatedBlocked = new Set(), curatedOnly = false, lastUrl = '', vidsFor = '';
   const t = (k, vars = {}) => String((strings && strings[k]) || EN[k] || k).replace(/\{(\w+)\}/g, (m, x) => (vars[x] != null ? String(vars[x]) : m));
   const ask = (msg) => api.runtime.sendMessage(msg).catch(() => null);
 
@@ -368,7 +382,10 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (!r || !Array.isArray(r.channels)) return null;
     curated = new Set();
     for (const c of r.channels) { curated.add(c.id.toLowerCase()); if (c.handle) curated.add(c.handle.replace(/^@/, '').toLowerCase()); }
-    curatedVids = new Set(Array.isArray(r.videos) ? r.videos.filter((v) => ID_RE.test(v)) : []); // values videos (P2-175)
+    curatedVids = new Set(Array.isArray(r.videos) ? r.videos.filter((v) => ID_RE.test(v)) : []); // passed the screen (P2-367)
+    curatedBlocked = new Set(Array.isArray(r.blocked) ? r.blocked.filter((v) => ID_RE.test(v)) : []); // failed the screen (P2-367)
+    curatedOnly = r.screenedOnly === true; // only those videos show and play (review M2)
+    checksReady = r.checksReady === true;
     return curated;
   }
   let noneTimer = null;
@@ -384,7 +401,8 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
       const links = item.querySelectorAll('a[href^="/@"], a[href^="/channel/"]');
       let good = false;
       for (const a of links) { const k = channelKey(a.getAttribute('href')); if (k && curated.has(k)) { good = true; break; } }
-      if (good && !item.querySelector(SHORTS_LINK)) { item.setAttribute('data-kg-ok', ''); ok++; } else item.removeAttribute('data-kg-ok');
+      const wl = item.querySelector('a[href*="watch?v="]'), wv = wl && /[?&]v=([\w-]{11})/.exec(wl.getAttribute('href') || '');
+      if (curatedItemOk({ channelOk: good, shorts: !!item.querySelector(SHORTS_LINK), vid: wv ? wv[1] : '', allowed: curatedVids, blocked: curatedBlocked, screenedOnly: curatedOnly })) { item.setAttribute('data-kg-ok', ''); ok++; } else item.removeAttribute('data-kg-ok');
     }
     note.textContent = t('ytCuratedNote');
     clearTimeout(noneTimer);
@@ -470,7 +488,39 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
 
   // 3-5: a watch page of a channel that is not curated goes to the block page. The player is hidden and
   // paused while we check (YouTube's data for this video, or the owner link once the page shows this video).
-  let watchCheck = null;
+  let watchCheck = null, checksReady = false;
+  function videoBlock(check, canAsk) {
+    check.done = true;
+    setClass('kg-hold', true);
+    for (const v of document.querySelectorAll('video')) { try { v.pause(); } catch { /* closed */ } }
+    const suffix = canAsk ? '&video=' + check.vid : '';
+    location.replace(api.runtime.getURL('pages/blocked.html?reason=curated' + suffix));
+  }
+  // A parent may approve one unscreened watch ID. Never add it to suggestions,
+  // search, the channel list or the set of videos which passed screening.
+  function monitorPass(check, until) {
+    check.until = until;
+    const active = () => watchCheck === check && st.youtubeMode === 'curated'
+      && st.focusMode !== false && location.href === check.url;
+    let timer, busy = false;
+    const refresh = async () => {
+      if (!active() || busy) return;
+      clearTimeout(timer);
+      if (until <= Date.now()) return videoBlock(check, true);
+      busy = true;
+      const r = await ask({ type: 'kg:core:video-pass', videoId: check.vid });
+      busy = false;
+      if (!active()) return;
+      if (!r || !Number.isSafeInteger(r.until) || r.until <= Date.now() || until <= Date.now()) return videoBlock(check, true);
+      if (until - Date.now() > 20000) timer = setTimeout(refresh, 20000);
+    };
+    check.refresh = refresh;
+    if (until - Date.now() > 20000) timer = setTimeout(refresh, 20000);
+    setTimeout(() => { if (active()) videoBlock(check, true); }, Math.max(0, until - Date.now()));
+  }
+  // Timers can be throttled in a hidden tab and frozen in the back/forward cache.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) watchCheck?.refresh?.(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) watchCheck?.refresh?.(); });
   function dataChannel(vid) {
     try { const m = JSON.parse(de.getAttribute('data-kg-vc') || '{}'); return typeof m[vid] === 'string' ? m[vid] : null; } catch { return null; }
   }
@@ -483,18 +533,34 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
   async function curatedWatch() {
     const vid = new URLSearchParams(location.search).get('v');
     if (!vid || !ID_RE.test(vid)) return;
-    if (watchCheck && watchCheck.vid === vid && watchCheck.done) return;
-    if (!watchCheck || watchCheck.vid !== vid) watchCheck = { vid, start: Date.now(), done: false, paused: new Set() };
+    if (!watchCheck || watchCheck.vid !== vid || watchCheck.url !== location.href) {
+      watchCheck = { vid, url: location.href, start: Date.now(), done: false, paused: new Set() };
+    }
+    if (watchCheck.done) {
+      if (watchCheck.until && watchCheck.until <= Date.now()) videoBlock(watchCheck, true);
+      return;
+    }
+    const check = watchCheck;
     setClass('kg-hold', true);
     for (const v of document.querySelectorAll('video')) { try { if (!v.paused) { v.pause(); watchCheck.paused.add(v); } } catch { /* fine */ } }
     const set = await loadCurated();
-    if (!set || !watchCheck || watchCheck.vid !== vid) { setTimeout(schedule, 300); return; }
-    const verdict = curatedVids.has(vid) ? 'ok' : curatedVerdict({ curated: set, dataCh: dataChannel(vid), domKeys: MOBILE ? [] : domChannelKeys(vid), elapsedMs: Date.now() - watchCheck.start });
-    if (verdict === 'ok') {
+    if (!set || watchCheck !== check) { setTimeout(schedule, 300); return; }
+    if (check.pending || check.done) return;
+    const verdict = curatedWatchVerdict({ vid, allowed: curatedVids, blocked: curatedBlocked, screenedOnly: curatedOnly,
+      byChannel: () => curatedVerdict({ curated: set, dataCh: dataChannel(vid), domKeys: MOBILE ? [] : domChannelKeys(vid), elapsedMs: Date.now() - watchCheck.start }) });
+    const canAsk = verdict === 'block' && curatedOnly && checksReady && !curatedBlocked.has(vid);
+    if (canAsk) {
+      check.pending = true;
+      const r = await ask({ type: 'kg:core:video-pass', videoId: vid });
+      if (check !== watchCheck || check.url !== location.href) return;
+      check.pending = false;
+      if (Number.isSafeInteger(r?.until) && r.until > Date.now()) monitorPass(check, r.until);
+    }
+    if (verdict === 'ok' || check.until > Date.now()) {
       watchCheck.done = true; setClass('kg-hold', false);
       for (const v of watchCheck.paused) { try { v.play().catch(() => {}); } catch { /* fine */ } }
     }
-    else if (verdict === 'block') { watchCheck.done = true; location.replace(api.runtime.getURL('pages/blocked.html?reason=curated')); }
+    else if (verdict === 'block') videoBlock(check, canAsk);
     else setTimeout(schedule, 300);
   }
 
@@ -529,7 +595,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
       return;
     }
     if (!on || !/^\/watch/.test(p)) dropSide();
-    if (!on) { setClass('kg-hold', false); sweepShortsText(); return; }
+    if (!on) { watchCheck = null; setClass('kg-hold', false); sweepShortsText(); return; }
     const curatedWatchPage = st.youtubeMode === 'curated' && /^\/watch/.test(p);
     if (!curatedWatchPage) { setClass('kg-hold', false); watchCheck = null; }
     if (kind) placePanel(kind);
@@ -578,10 +644,10 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
   // ---- 7. settings ----
   const applyState = (s, fromStore) => {
     if (s && typeof s === 'object') {
-      const bandChanged = s.ageBand !== st.ageBand;
+      const bandChanged = s.ageBand !== st.ageBand || s.youtubeMode !== st.youtubeMode || s.bibleAllowed !== st.bibleAllowed;
       const langChanged = s.lang !== st.lang;
       st = { ...st, ...s };
-      if (bandChanged) curated = null;
+      if (bandChanged) { curated = null; watchCheck = null; vidsFor = ''; }
       if (langChanged || !strings) loadStrings();
       else if (bandChanged && shadow) fillPanel();
     }

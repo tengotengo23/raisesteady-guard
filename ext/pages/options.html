@@ -39,8 +39,14 @@
       <h2 id="newsH" data-i18n="newsTitle"></h2>
       <div id="newsAskBox" hidden>
         <p data-i18n="newsAsk"></p>
+        <p class="kg-muted" data-i18n="blogNotice"></p>
         <p class="kg-muted" data-i18n="newsHow"></p>
         <div class="kg-row"><button type="button" id="newsOn" class="kg-btn" data-i18n="newsOn"></button></div>
+      </div>
+      <div id="blogBox" hidden>
+        <h3 data-i18n="blogTitle"></h3>
+        <ul id="blogList" class="op-news"></ul>
+        <a target="_blank" rel="noopener noreferrer" data-i18n="blogAll" id="blogAll"></a>
       </div>
       <ul id="newsList" class="op-news" hidden></ul>
       <div id="newsOffRow" class="kg-row" hidden><button type="button" id="newsOff" class="kg-btn kg-ghost" data-i18n="newsOff"></button></div>
@@ -91,6 +97,14 @@
     <section class="kg-card op-grid">
       <h2 data-i18n="switchesTitle"></h2>
       <label class="kg-check"><input id="focusMode" type="checkbox"><span data-i18n="focusLabel"></span></label>
+      <h3 data-i18n="growTitle"></h3>
+      <label class="kg-check"><input id="screenedOnly" type="checkbox" aria-describedby="screenNote"><span data-i18n="screenedOnly"></span></label>
+      <p id="screenNote" class="kg-small kg-muted" data-i18n="screenedNote"></p>
+      <label class="kg-check"><input id="bibleAllowed" type="checkbox"><span data-i18n="bibleAllowed"></span></label>
+      <label class="kg-check"><input id="finishSelf" type="checkbox" aria-describedby="finishNote"><span data-i18n="finishSelf"></span></label>
+      <p class="kg-muted kg-small" id="finishNote" data-i18n="finishNote"></p>
+      <label class="kg-check"><input id="blockAI" type="checkbox" aria-describedby="aiNote"><span data-i18n="blockAI"></span></label>
+      <p id="aiNote" class="kg-small kg-muted" data-i18n="aiNote"></p>
       <label class="kg-check"><input id="adblock" type="checkbox"><span data-i18n="adsLabel"></span></label>
       <fieldset class="kg-cats" aria-describedby="topicsHint">
         <legend data-i18n="topicsLabel"></legend>
@@ -101,7 +115,7 @@
         <label class="kg-check"><input id="cat-bait" type="checkbox"><span data-i18n="catBait"></span></label>
       </fieldset>
       <p id="topicsHint" class="kg-muted" data-i18n="topicsHint"></p>
-      <label id="newsSetupRow" class="kg-check" hidden><input id="newsSetup" type="checkbox" checked><span data-i18n="newsSetup"></span></label>
+      <label id="newsSetupRow" class="kg-check" hidden><input id="newsSetup" type="checkbox" checked><span><span data-i18n="newsSetup"></span> <span data-i18n="blogNotice"></span></span></label>
     </section>
 
     <section class="kg-card op-grid">
@@ -115,6 +129,13 @@
       <p id="saveMsg" class="kg-note" role="status" hidden></p>
     </div>
 
+    <section class="kg-card op-grid">
+      <h2 data-i18n="helpBuild"></h2>
+      <div class="kg-row"><a class="kg-btn" href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20idea" data-i18n="idea"></a></div>
+      <p data-i18n="ideaNotice" class="kg-muted"></p>
+      <p data-i18n="joinNotice"></p>
+      <a href="https://github.com/tengotengo23/raisesteady-guard" target="_blank" rel="noopener noreferrer" data-i18n="join"></a>
+    </section>
     <p class="kg-small kg-muted" data-i18n="limitsHonest"></p>
     <p class="kg-small kg-muted" data-i18n="standaloneHonest"></p>
   </form>

@@ -38,6 +38,10 @@ How the size limit is kept (12 MB; result about 6.8 MB): every category domain a
 - Helplines added 4 Nov 2026 after review: six national child helplines on 116 111 whose sites answered and name the number (116111.pl, kek-vonal.hu, vaikulinija.lt, linkabezpeci.cz, telefonulcopilului.ro, lasteabi.ee). No official website for Georgia's 116 111 could be confirmed; Georgia is reached through findahelpline.com.
 - `shared/emergency.json` (18 Nov 2026, P2-251): emergency numbers for 243 countries, built by `tools/update-emergency.mjs` from Wikipedia's "List of emergency telephone numbers" (https://en.wikipedia.org/wiki/List_of_emergency_telephone_numbers, CC BY-SA 4.0, read 18 Nov 2026). One number where the page names a number for all emergencies or mobile phones; otherwise police, ambulance and fire. EU and EEA countries are set to 112; the Philippines to 911; North Korea and places without an ISO country code are left out. Shown on the block page; a missing country falls back to 112.
 
+## Video screen (14 Dec 2026, P2-367)
+- Each video's public watch page on youtube.com (title, description, tags, length, category, the family-safe flag, playability), read at build time by `tools/screen-videos.mjs` with our own reader `tools/yt-public.mjs`: no outside code, no captions, no account or key. The pages are not shipped; the lists carry only the ids, titles and dates that passed, the ids that failed and the channels left out.
+- `tools/screen-terms.json`: our own word lists, written by hand. No outside list is used.
+
 ## Android app data (5 Nov 2026, P2-162)
 | Dataset | Used for | Version or date | Licence | Attribution line |
 |---|---|---|---|---|

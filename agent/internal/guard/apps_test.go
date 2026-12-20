@@ -24,6 +24,12 @@ func TestClassifyApp(t *testing.T) {
 		linux         bool
 		want          string
 	}{
+		{`C:\Apps\ChatGPT.exe`, "", false, "chatgpt"},
+		{`C:\Apps\Claude.exe`, "", false, "claude"},
+		{`C:\Apps\LM Studio.exe`, "", false, "lmstudio"},
+		{"/opt/claude-desktop", "", true, "claude"},
+		{"/opt/lm-studio", "", true, "lmstudio"},
+		{"/usr/bin/claude", "", true, ""},
 		{`C:\Users\kid\AppData\Local\Roblox\Versions\version-1\RobloxPlayerBeta.exe`, "Roblox", false, "roblox"},
 		{`C:\Users\kid\AppData\Local\Discord\app-1.0.9\Discord.exe`, "Discord", false, "discord"},
 		{`C:\Users\kid\Desktop\homework.exe`, "Discord", false, "discord"}, // renamed: the product name still says Discord

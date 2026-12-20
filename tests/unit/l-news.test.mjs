@@ -1,7 +1,7 @@
 // P2-252: news from RaiseSteady in the extension (standalone options page). Pure helpers only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   FEED_URL, TTL, MAX_BYTES, MAX_TITLE, MAX_BODY, MAX_HIDDEN,
   parseFeed, safeLink, visibleItems, pickText, isStale, localToday, hideId, fetchFeed,
@@ -110,17 +110,27 @@ test('the options page waits 10 minutes after a failed read, as the agent does',
   assert.match(js, /nowMs - tried < RETRY\) return;\s*await newsSet\(\{ newsTried: nowMs \}\);\s*const text = await fetchFeed\(\)/);
 });
 
-test('every note the master panel can write passes this reader (tracker/news/routes.mjs)', async () => {
-  const { checkPost } = await import('../../../tracker/news/routes.mjs');
-  const now = Date.parse('2026-11-18T22:00:00Z');
-  const notes = [
+// The public repository ships the reader. Exercise the same payloads there
+// and check the actual publisher against the reader in the full repository.
+const notes = [
     { title: { en: 'Version 0.4.4', ka: 'ვერსია 0.4.4', ru: 'Версия 0.4.4' }, body: { en: 'One.\nTwo.', ka: 'ერთი', ru: 'Один' }, link: 'https://raisesteady.com/guard/', until: '2026-12-31' },
     { title: { en: 'x'.repeat(80) }, body: { en: 'y'.repeat(600) }, link: 'https://github.com/tengotengo23/raisesteady-guard/releases' },
   ];
-  const items = notes.map((n) => { const r = checkPost(n, now); assert.equal(r.error, undefined, r.error); return r.item; });
+function checkPublished(items) {
   const kept = parseFeed(JSON.stringify({ v: 1, items }));
   assert.equal(kept.length, items.length);
   assert.ok(kept.every((it) => it.link), 'the links survive');
+}
+
+test('published multilingual and size-limit notes pass the reader', () => {
+  checkPublished(notes.map((note, i) => ({ ...note, date: '2026-11-19', id: '20261119-2200-abc' + i })));
+});
+
+const publisher = new URL('../../../tracker/news/routes.mjs', import.meta.url);
+if (existsSync(publisher)) test('every note the master panel can write passes this reader (tracker/news/routes.mjs)', async () => {
+  const { checkPost } = await import(publisher);
+  const now = Date.parse('2026-11-18T22:00:00Z');
+  checkPublished(notes.map((n) => { const r = checkPost(n, now); assert.equal(r.error, undefined, r.error); return r.item; }));
 });
 
 test('the options page shows news text with textContent only and links with noopener noreferrer', () => {

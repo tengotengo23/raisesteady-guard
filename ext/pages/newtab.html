@@ -7,14 +7,17 @@
 <link rel="stylesheet" href="../ui/tokens.css">
 <link rel="stylesheet" href="../ui/kit.css">
 <link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="../ui/learn.css">
 <script type="module" src="newtab.js"></script>
 </head>
 <body>
 <main class="kg-wrap kg-enter">
   <header class="nt-head">
     <h1 id="greet"></h1>
+    <p id="honestPlayback" class="kg-small kg-muted" hidden data-i18n="honestPlayback"></p>
   </header>
 
+  <p id="finishTime" class="kg-note" hidden></p>
   <section aria-labelledby="timeTitle">
     <h2 id="timeTitle" class="kg-small kg-muted" data-i18n="timeLeftTitle"></h2>
     <div class="nt-time">
@@ -30,12 +33,110 @@
     <p class="kg-small kg-muted" data-i18n="learningNote"></p>
   </section>
 
+  <p id="hold" class="kg-note" hidden role="status"></p>
   <form id="search" class="nt-search" role="search" action="https://www.google.com/search" method="get">
     <label for="q" class="kg-hidden" data-i18n="searchLabel"></label>
     <input id="q" name="q" class="kg-input" type="search" autocomplete="off" data-i18n-attr="placeholder:searchPlaceholder;aria-label:searchLabel">
     <input type="hidden" name="safe" value="active">
     <button class="kg-btn" type="submit" data-i18n="searchBtn"></button>
   </form>
+
+  <section id="learn" class="nt-section" hidden aria-labelledby="learnTitle">
+    <h2 id="learnTitle" data-i18n="choose"></h2>
+    <div id="learnCards"></div>
+    <dialog id="lesson" aria-labelledby="lessonTitle">
+      <h2 id="lessonTitle" tabindex="-1" autofocus></h2>
+      <section id="lever" hidden>
+        <p data-i18n="experiment"></p>
+        <svg viewBox="0 0 360 156" role="img" id="leverDiagram">
+          <path fill="var(--kg-line)" d="M160 143 L180 87 L200 143Z"/>
+          <path stroke="var(--kg-text-2)" stroke-width="3" stroke-linecap="round" d="M155 143H205"/>
+          <g id="leverBeam">
+            <rect x="13" y="82" width="334" height="10" rx="5" fill="var(--kg-text)"/>
+            <path d="M30 87H331" stroke="var(--kg-surface)" stroke-width="4" stroke-linecap="round" stroke-dasharray="0 30"/>
+            <g fill="var(--kg-yellow)" stroke="var(--kg-navy)">
+              <rect x="108" y="41" width="24" height="20" rx="3"/>
+              <rect x="108" y="61" width="24" height="20" rx="3"/>
+              <rect id="leverBlock" x="258" y="61" width="24" height="20" rx="3" fill="var(--kg-mint)"/>
+            </g>
+          </g>
+          <circle cx="180" cy="87" r="7" fill="var(--kg-surface)" stroke="var(--kg-text)" stroke-width="3"/>
+        </svg>
+        <label for="leverDistance" class="kg-label"><span data-i18n="distance"></span> <output id="leverCount" for="leverDistance"></output></label>
+        <input id="leverDistance" type="range" min="1" max="5" value="3">
+        <fieldset class="kg-cats">
+          <legend data-i18n="predict"></legend>
+          <div class="kg-row">
+            <button type="button" class="kg-btn" data-predict="-1" data-i18n="left"></button>
+            <button type="button" class="kg-btn" data-predict="0" data-i18n="balance"></button>
+            <button type="button" class="kg-btn" data-predict="1" data-i18n="right"></button>
+          </div>
+        </fieldset>
+        <details id="leverHint"><summary data-i18n="hint"></summary><p data-i18n="leverHint"></p></details>
+        <p id="leverResult" class="kg-note" role="status"></p>
+        <p id="leverTry" hidden data-i18n="door"></p>
+      </section>
+      <section id="math" hidden>
+        <div id="coach" hidden>
+          <strong>Guard AI</strong><span id="coachPhase"></span>
+          <p class="kg-muted" data-i18n="coachPrivacy"></p>
+        </div>
+        <details id="myTask" hidden>
+          <summary data-i18n="ownTask"></summary>
+          <p data-i18n="ownGuide" class="kg-muted"></p>
+          <form autocomplete="off" id="taskForm">
+            <div class="task-fields">
+              <label><span data-i18n="factor"></span><input id="factor" class="kg-input" inputmode="numeric" required pattern="[0-9]{1,2}" maxlength="2"></label>
+              <label><span data-i18n="addend"></span><input id="addend" class="kg-input" inputmode="numeric" required pattern="[0-9]{1,3}" maxlength="3"></label>
+              <label><span data-i18n="total"></span><input id="total" class="kg-input" inputmode="numeric" required pattern="[0-9]{1,3}" maxlength="3"></label>
+            </div>
+            <button type="submit" class="kg-btn" data-i18n="beginTask"></button>
+            <p id="taskError" role="status"></p>
+          </form>
+        </details>
+        <p id="mathStep" class="kg-muted"></p>
+        <p id="mathQuestion" dir="ltr"></p>
+        <div id="coachPicture" dir="ltr" hidden></div>
+        <form id="mathForm" autocomplete="off">
+          <label for="mathAnswer" class="kg-label" data-i18n="missing"></label>
+          <div class="kg-row">
+            <input class="kg-input" id="mathAnswer" inputmode="numeric" maxlength="3" required pattern="[0-9]{1,3}">
+            <button type="submit" class="kg-btn" data-i18n="check"></button>
+            <button type="button" id="mathHint" class="kg-btn kg-ghost" data-i18n="hint"></button>
+          </div>
+        </form>
+        <p id="mathFeedback" role="status"></p>
+        <button id="mathSupport" type="button" class="kg-btn kg-ghost" data-i18n="coachPractise" hidden></button>
+        <button id="mathAgain" type="button" class="kg-btn" data-i18n="another" hidden></button>
+        <button id="mathNext" type="button" class="kg-btn" data-i18n="alone" hidden></button>
+      </section>
+      <section id="audiobook" hidden>
+        <p id="bookName" dir="auto"></p>
+        <audio id="bookPlayer" controls preload="metadata" hidden aria-labelledby="bookName"></audio>
+        <details id="bookAdmin">
+          <summary data-i18n="bookAdmin"></summary>
+          <p class="kg-muted" data-i18n="bookNote"></p>
+          <form id="bookForm" autocomplete="off">
+            <label class="kg-label" for="bookFile">MP3 · M4B · M4A · OGG · WAV (≤ 512 MB)</label>
+            <input id="bookFile" type="file" accept=".mp3,.m4a,.m4b,.ogg,.wav">
+            <label class="kg-label" for="bookPin" data-i18n="bookPin"></label>
+            <input id="bookPin" class="kg-input" type="password" autocomplete="off" inputmode="numeric" required pattern="[0-9]{4,8}" maxlength="8">
+            <div class="kg-row">
+              <button type="submit" class="kg-btn" data-i18n="bookSave"></button>
+              <button id="bookRemove" type="submit" class="kg-btn kg-ghost" hidden data-i18n="bookRemove"></button>
+            </div>
+          </form>
+        </details>
+        <p id="bookStatus" role="status"></p>
+      </section>
+      <section id="bible" hidden>
+        <p class="kg-muted" data-i18n="passage"></p>
+        <p data-i18n="samaritan"></p>
+        <p class="kg-note" data-i18n="discussion"></p>
+      </section>
+      <form method="dialog"><button type="submit" class="kg-btn kg-ghost" data-i18n="finish"></button></form>
+    </dialog>
+  </section>
 
   <section id="marks" class="nt-section" hidden aria-labelledby="marksTitle">
     <h2 id="marksTitle" data-i18n="bookmarksTitle"></h2>

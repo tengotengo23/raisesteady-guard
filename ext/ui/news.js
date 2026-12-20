@@ -117,14 +117,14 @@ export function hideId(hidden, id) {
 }
 
 /** The body as text, or null past MAX_BYTES (read in chunks: a reply without Content-Length is never read whole). */
-async function readCapped(res) {
-  if (!res.body || typeof res.body.getReader !== 'function') { const t = await res.text(); return new TextEncoder().encode(t).length > MAX_BYTES ? null : t; }
+export async function readCapped(res, cap = MAX_BYTES) {
+  if (!res.body || typeof res.body.getReader !== 'function') { const t = await res.text(); return new TextEncoder().encode(t).length > cap ? null : t; }
   const reader = res.body.getReader(), parts = []; let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > MAX_BYTES) { try { await reader.cancel(); } catch { /* gone */ } return null; }
+    if (size > cap) { try { await reader.cancel(); } catch { /* gone */ } return null; }
     parts.push(value);
   }
   const all = new Uint8Array(size); let at = 0;

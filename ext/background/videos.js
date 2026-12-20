@@ -1,27 +1,30 @@
-// Curated videos and focus mode data. No API key: the public YouTube RSS feed of each channel
-// (https://www.youtube.com/feeds/videos.xml?channel_id=<id>), cached 6 hours in storage.local, merged with
-// the built-in list data/videos.json (tools/update-videos.mjs; P2-161), which is used alone when the feeds
-// do not answer (they answer 404 on and off). Titles on the topic filter's list are always left out of what we
-// recommend, also with the parent's topic switch off (that switch is about blocking, not about our picks; P2-175).
-// P2-175: about a third of the grid comes from data/values-videos.json, reviewed classic fables, parables and stories
-// on the RaiseSteady book's themes; the pick changes every day (valuesPicks, seeded by the date, band and language).
+// Curated videos and focus mode data. Nothing is fetched at run time (P2-367): every video we suggest comes from the
+// built-in lists data/videos.json (tools/update-videos.mjs, then tools/screen-videos.mjs) and data/values-videos.json
+// (P2-175: reviewed classic fables, parables and stories), and was screened before the release: its watch page read,
+// its title, tags and description checked against the term lists; short, live and unflagged videos left out. A list
+// without its screen header is not used at all. A channel the screen suspended (screened.suspended) is left out whole;
+// screened.drop names the videos that failed, which the 3-5 curated search hides too. Titles on the topic filter's list
+// are always left out of what we suggest, also with the parent's topic switch off (P2-175).
+// The mix (pickMix): of every ten places five go to the featured channels (pri 2 and 1, two of pri 2 for one of pri 1),
+// four to the other channels and one to the cartoon group (cartoon channels and values videos taking turns); a group
+// that runs short lends its place to the next. Same day, band and language, same picks.
 // Answers kg:focus:* messages:
-//   kg:focus:videos   { ageBand, lang, limit }  -> { videos: [{ id, title, channel, channelId, published }], offline, stale, saved }
-//     saved = every video shown comes from the built-in list; offline = the browser says it is offline and nothing is shown
-//   kg:focus:channels { ageBand }               -> { channels: [{ id, handle, name }] }  (curated search, 3-5)
-//   kg:focus:i18n     { lang }                  -> { strings }                            (i18n/focus.<lang>.json over en)
-//   kg:focus:state                              -> { focusMode, ageBand, youtubeMode, kids, social, lang }
+//   kg:focus:videos   { ageBand, lang, limit }   -> { videos: [{ id, title, channel, channelId, published }], offline, stale, saved }
+//     offline = the browser says it is offline and nothing is shown; stale and saved stay false (no feeds since P2-367)
+//   kg:focus:side     { ageBand, lang, exclude } -> { videos: [{ id, title, channel }] }   (the watch page's side column)
+//   kg:focus:channels { ageBand }                -> { channels: [{ id, handle, name }], videos: [id], blocked: [id], screenedOnly: true }  (curated search, 3-5)
+//   kg:focus:i18n     { lang }                   -> { strings }                            (i18n/focus.<lang>.json over en)
+//   kg:focus:state                               -> { focusMode, ageBand, youtubeMode, kids, social, lang }
 // Also writes kg.b.focus to storage.local so content scripts know the mode at document_start without waking us.
+// The feed helpers (parseFeed, dropShorts, mixVideos, pool) are no longer used at run time; their tests still run.
 
-export const FEED_TTL_MS = 6 * 60 * 60 * 1000;
-export const RETRY_MS = 30 * 60 * 1000;
-const FETCH_TIMEOUT_MS = 10000;
-const CONCURRENCY = 3;
-const SPACING_MS = 250;
-const MAX_SHORTS_CACHE = 3000;
-const K = { feeds: 'kg.b.feeds', shorts: 'kg.b.shorts', focus: 'kg.b.focus' };
+const K = { feeds: 'kg.b.feeds', shorts: 'kg.b.shorts', focus: 'kg.b.focus' }; // feeds, shorts: left by older versions
 const ALARM = 'kg-b-videos';
 const ID_RE = /^[\w-]{11}$/;
+const BIBLE_CHANNEL = 'UCVfwlh9XpX2Y_tQfjeln9QA';
+export function familyChannel(id, cfg) {
+  return id !== BIBLE_CHANNEL || (cfg?.bibleAllowed === true && ['9-12','13-15','16-17'].includes(cfg.ageBand));
+}
 const CH_RE = /^UC[\w-]{22}$/;
 
 // ---- pure parts (unit-tested) ----
@@ -196,47 +199,138 @@ export function interleave(channelVids, valuesVids, limit) {
   return out;
 }
 
+// ---- the mix (P2-367) ----
+/** What each place in the list is for: 'k' (the cartoon group) at the fifth place of every ten; the others take turns, 'f' (featured) first, then 'r' (the rest). Pure. */
+export function mixSlots(n) {
+  const out = [];
+  let turn = 0;
+  for (let i = 0; i < n; i++) out.push(i % 10 === 4 ? 'k' : turn++ % 2 === 0 ? 'f' : 'r');
+  return out;
+}
+
+/** The order of languages for a viewer: their own, Russian (for Georgian: the cartoons), no spoken language, English. */
+export const langRank = (channelLang, lang) => {
+  const c = channelLang || 'en';
+  return c === lang ? 0 : c === 'ru' && lang === 'ka' ? 1 : c === 'none' ? 2 : c === 'en' ? 3 : 4;
+};
+
+const shuffled = (list, seed, key = (x) => x.id) => {
+  const a = [...list].sort((x, y) => (String(key(x)) < String(key(y)) ? -1 : 1)), rnd = seeded(seed);
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+
+/**
+ * One group's videos in order: by language (langRank), and within a language one video per channel per round, the
+ * channels and each channel's videos shuffled by the seed. At most `cap` videos of a channel come before every
+ * other channel's first `cap`; the rest follow at the end. lists: [{ channelId, lang, videos }]. Pure.
+ */
+export function groupOrder(lists, { lang = 'en', seed = '', cap = 3 } = {}) {
+  const tiers = new Map();
+  for (const l of lists || []) {
+    const r = langRank(l.lang, lang);
+    if (!tiers.has(r)) tiers.set(r, []);
+    tiers.get(r).push(l);
+  }
+  const out = [], over = [];
+  for (const r of [...tiers.keys()].sort((a, b) => a - b)) {
+    const queues = shuffled(tiers.get(r), `${seed}|t${r}`, (l) => l.channelId)
+      .map((l) => ({ vids: shuffled(l.videos || [], `${seed}|${l.channelId}`), taken: 0 }));
+    while (queues.some((q) => q.vids.length)) {
+      for (const q of queues) {
+        const v = q.vids.shift();
+        if (!v) continue;
+        if (q.taken < cap) { out.push(v); q.taken++; } else over.push(v);
+      }
+    }
+  }
+  return [...out, ...over];
+}
+
+/** a, a, b, a, a, b ... while both last, then whatever is left of either. Pure. */
+export function twoToOne(a, b) {
+  const out = [], x = [...a], y = [...b];
+  while (x.length || y.length) {
+    if (x.length) out.push(x.shift());
+    if (x.length) out.push(x.shift());
+    if (y.length) out.push(y.shift());
+  }
+  return out;
+}
+
+/**
+ * The suggestions (P2-367): mixSlots decides what each place is for; featured = channels with pri 2 and 1 (two of
+ * pri 2 for one of pri 1), rest = the other channels, cartoon group = cartoon channels and values videos taking turns
+ * (which starts is seeded by the day). A group that runs short lends its place: f to r then k, r to f then k, k to f
+ * then r. Videos in exclude, doubles and titles the topic filter finds are left out. Same day, band and language,
+ * same list. lists: mergeLists() output; values: the values pool. Returns [{ id, title, channel, channelId, published }]. Pure.
+ */
+export function pickMix(lists, values, { band, lang = 'en', day = '', n = 12, exclude = [], topics = null } = {}) {
+  const size = Math.max(0, Math.floor(Number(n)) || 0);
+  if (!size) return [];
+  const ex = new Set((Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === 'string' && ID_RE.test(id)));
+  const seed = `${day}|${band}|${lang}`, cap = Math.max(2, Math.ceil(size / 4));
+  const ls = (Array.isArray(lists) ? lists : []).filter(Boolean).map((l) => ({
+    ...l, videos: (l.videos || []).filter((v) => v && ID_RE.test(v.id) && typeof v.title === 'string' && !ex.has(v.id) && !unwanted(topics, v)),
+  })).filter((l) => l.videos.length);
+  const pri = (l) => Number(l.pri) || 0, cartoon = (l) => l.kind === 'cartoon';
+  const order = (pick, tag) => groupOrder(ls.filter(pick), { lang, seed: `${seed}|${tag}`, cap });
+  const vals = valuesPicks(values, { band, lang, day, n: size, exclude: [...ex], topics });
+  const toons = order(cartoon, 'k');
+  const valsFirst = seeded(`${seed}|k`)() < 0.5;
+  const groups = {
+    f: twoToOne(order((l) => !cartoon(l) && pri(l) >= 2, 'f2'), order((l) => !cartoon(l) && pri(l) === 1, 'f1')),
+    r: order((l) => !cartoon(l) && pri(l) < 1, 'r'),
+    k: valsFirst ? alternate(vals, toons) : alternate(toons, vals),
+  };
+  const lend = { f: ['f', 'r', 'k'], r: ['r', 'f', 'k'], k: ['k', 'f', 'r'] };
+  const out = [], seen = new Set();
+  for (const slot of mixSlots(size)) {
+    for (const g of lend[slot]) {
+      let v;
+      while ((v = groups[g].shift()) && seen.has(v.id)) { /* a double: next */ }
+      if (v) {
+        seen.add(v.id);
+        out.push({ id: v.id, title: String(v.title).slice(0, 200), channel: String(v.channel || '').slice(0, 100), channelId: v.channelId, published: v.published || 0 });
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** a, b, a, b ... then whatever is left of either. Pure. */
+export function alternate(a, b) {
+  const out = [], x = [...a], y = [...b];
+  while (x.length || y.length) {
+    if (x.length) out.push(x.shift());
+    if (y.length) out.push(y.shift());
+  }
+  return out;
+}
+
 // ---- the watch page's side column (P2-294) ----
 export const SIDE_MIN = 8, SIDE_MAX = 12;
 /**
- * The fixed list beside a video: only reviewed videos (the picked channels' videos, from feeds or the built-in list,
- * and the approved values videos). Never anything YouTube suggests. Same day, band and language, same list; the
- * video being watched (and any id in exclude) is left out; 8 to 12 videos, one channel at a time. Pure.
- * lists: mergeLists() output; values: the values pool; returns [{ id, title, channel }].
+ * The fixed list beside a video: only screened videos, in the same mix as the grid (pickMix) but its own daily pick.
+ * Never anything YouTube suggests. Same day, band and language, same list; the video being watched (and any id in
+ * exclude) is left out; 8 to 12 videos. Pure. lists: mergeLists() output; values: the values pool;
+ * returns [{ id, title, channel }].
  */
 export function sideColumn(lists, values, { band, lang = 'en', day = '', n = 10, exclude = [], topics = null } = {}) {
   const size = Math.max(SIDE_MIN, Math.min(SIDE_MAX, Math.floor(Number(n)) || 10));
-  const ex = new Set((Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === 'string' && ID_RE.test(id)));
-  const shuffle = (list, seed) => {
-    const a = [...list].sort((x, y) => (String(x.key) < String(y.key) ? -1 : 1)), rnd = seeded(seed);
-    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-    return a;
-  };
-  const base = `${day}|${band}|${lang}`;
-  const queues = (Array.isArray(lists) ? lists : []).map((l) => ({
-    key: l && l.channelId, lang: (l && l.lang) || 'en',
-    videos: shuffle(((l && l.videos) || []).filter((v) => v && ID_RE.test(v.id) && typeof v.title === 'string' && !ex.has(v.id) && !unwanted(topics, v))
-      .map((v) => ({ ...v, key: v.id })), `${base}|${l && l.channelId}`),
-  })).filter((q) => q.videos.length);
-  const order = [...shuffle(queues.filter((q) => q.lang === lang), `${base}|own`), ...shuffle(queues.filter((q) => q.lang !== lang), `${base}|other`)];
-  const chan = [], seen = new Set();
-  for (let round = 0; chan.length < size && order.some((q) => q.videos.length); round++) {
-    for (const q of order) {
-      if (chan.length >= size) break;
-      const v = q.videos.shift();
-      if (v && !seen.has(v.id)) { seen.add(v.id); chan.push({ id: v.id, title: String(v.title).slice(0, 200), channel: String(v.channel || '').slice(0, 100) }); }
-    }
-  }
-  const wantVals = Math.max(Math.ceil(size / 3), size - chan.length);
-  const vals = valuesPicks(values, { band, lang, day: `side|${day}`, n: size, exclude: [...ex, ...seen], topics })
+  return pickMix(lists, values, { band, lang, day: `side|${day}`, n: size, exclude, topics })
     .map((v) => ({ id: v.id, title: v.title, channel: v.channel }));
-  return interleave(chan.slice(0, size - Math.min(wantVals, vals.length)), vals.slice(0, wantVals), size);
 }
 
-/** The curated channels for an age band and language: the language's own channels plus English ones. */
+/**
+ * The curated channels for an age band and language (P2-367): the language's own channels, channels without speech
+ * and English ones; for Georgian also the Russian cartoons.
+ */
 export function channelsFor(channels, ageBand, lang) {
-  const langs = new Set([lang, 'en']);
-  return (channels || []).filter((c) => c && CH_RE.test(c.id) && Array.isArray(c.bands) && c.bands.includes(ageBand) && langs.has(c.lang || 'en'));
+  const l = String(lang || 'en'), langs = new Set([l, 'none', 'en']);
+  return (channels || []).filter((c) => c && CH_RE.test(c.id) && Array.isArray(c.bands) && c.bands.includes(ageBand)
+    && (langs.has(c.lang || 'en') || (l === 'ka' && c.lang === 'ru' && c.kind === 'cartoon')));
 }
 
 export const BUILTIN_MAX_AGE_DAYS = 120;
@@ -254,10 +348,11 @@ export function builtinVideo(v, channelId) {
 }
 
 /**
- * One list per channel: the feed's videos (fresh or cached) and the built-in ones, without doubles
- * (the feed's copy wins). Each video carries src 'feed' or 'saved'. Videos the topic filter finds in the title,
- * channel or description are dropped.
- * channels: [{ id, lang }]; feeds: { id: { videos } }; builtin: { id: [video] }; topics: matcher or null.
+ * One list per channel: the feed's videos and the built-in ones, without doubles (the feed's copy wins). Each video
+ * carries src 'feed' or 'saved'. Videos the topic filter finds in the title, channel or description are dropped.
+ * Since P2-367 the runtime passes no feeds: only the screened built-in list. Each list carries the channel's kind
+ * and pri for pickMix.
+ * channels: [{ id, lang, kind, pri }]; feeds: { id: { videos } }; builtin: { id: [video] }; topics: matcher or null.
  */
 export function mergeLists(channels, feeds, builtin, topics = null) {
   const ok = (v) => !unwanted(topics, v);
@@ -270,8 +365,18 @@ export function mergeLists(channels, feeds, builtin, topics = null) {
       const v = builtinVideo(raw, c.id);
       if (v && !seen.has(v.id) && ok(v)) { seen.add(v.id); videos.push({ ...v, src: 'saved' }); }
     }
-    return { channelId: c.id, lang: c.lang || 'en', videos };
+    return { channelId: c.id, lang: c.lang || 'en', kind: c.kind || 'learn', pri: Number(c.pri) || 0, videos };
   });
+}
+
+/**
+ * What a shipped list may be used for (P2-367): only a list with its screen header counts; screened.suspended
+ * channels are left out whole and screened.drop names the videos that failed. Pure.
+ */
+export function screenedParts(file) {
+  const s = file && typeof file === 'object' && file.screened && typeof file.screened === 'object' ? file.screened : null;
+  const ids = (a, re) => (Array.isArray(a) ? a.filter((x) => typeof x === 'string' && re.test(x)) : []);
+  return { ok: !!s, suspended: new Set(ids(s && s.suspended, CH_RE)), drop: ids(s && s.drop, ID_RE) };
 }
 
 /** What the grid shows: 'grid', 'grid-saved' (with the "Showing saved videos" line), 'offline' or 'empty'. */
@@ -301,120 +406,50 @@ export async function pool(items, n, spacing, job) {
 
 export function initVideos(ctx) {
   const api = ctx.api;
-  let channels = null, builtin = null, values = null, feeds = null, shorts = null, i18nCache = new Map();
-  const inflight = new Map();
-  let saveTimer = null;
+  let channels = null, builtin = null, values = null, blocked = [], i18nCache = new Map();
+  let checksReady = false;
 
+  const getJSON = async (rel) => { try { return (await (await fetch(api.runtime.getURL(rel))).json()) || {}; } catch { return {}; } };
+  // Only screened lists are used (P2-367): a file without its screen header gives nothing; suspended channels go whole.
   const loadData = async () => {
-    if (!channels) {
-      try { channels = ((await (await fetch(api.runtime.getURL('data/channels.json'))).json()) || {}).channels || []; } catch { channels = []; }
+    if (channels && builtin && values) return;
+    const [ch, vid, val] = await Promise.all([getJSON('data/channels.json'), getJSON('data/videos.json'), getJSON('data/values-videos.json')]);
+    const v = screenedParts(vid), w = screenedParts(val);
+    checksReady = v.ok && w.ok && Array.isArray(vid.screened.drop) && Array.isArray(val.screened.drop);
+    const out = new Set([...v.suspended, ...w.suspended]);
+    channels = (Array.isArray(ch.channels) ? ch.channels : []).filter((c) => c && !out.has(c.id));
+    blocked = [...new Set([...v.drop, ...w.drop])];
+    // A video that failed the screen in either list never shows (review S1); values of a suspended channel neither (N4).
+    const no = new Set(blocked);
+    builtin = {};
+    if (v.ok && vid.channels && typeof vid.channels === 'object') {
+      for (const [id, list] of Object.entries(vid.channels)) builtin[id] = Array.isArray(list) ? list.filter((x) => x && !no.has(x.id)) : [];
     }
-    if (!builtin) {
-      try { builtin = ((await (await fetch(api.runtime.getURL('data/videos.json'))).json()) || {}).channels || {}; } catch { builtin = {}; }
-    }
-    if (!values) {
-      try { values = ((await (await fetch(api.runtime.getURL('data/values-videos.json'))).json()) || {}).videos || []; } catch { values = []; }
-    }
-    if (!feeds) {
-      const st = await api.storage.local.get([K.feeds, K.shorts]).catch(() => ({}));
-      feeds = st[K.feeds] || {};
-      shorts = st[K.shorts] || {};
-    }
+    values = w.ok && Array.isArray(val.videos) ? val.videos.filter((x) => x && !no.has(x.id) && !out.has(x.channelId)) : [];
   };
-  const save = () => {
-    clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      const ids = Object.keys(shorts);
-      if (ids.length > MAX_SHORTS_CACHE) for (const id of ids.slice(0, ids.length - MAX_SHORTS_CACHE)) delete shorts[id];
-      api.storage.local.set({ [K.feeds]: feeds, [K.shorts]: shorts }).catch(() => {});
-    }, 400);
-  };
-
-  const timedFetch = async (url, opts = {}) => {
-    const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), FETCH_TIMEOUT_MS);
-    try { return await fetch(url, { credentials: 'omit', cache: 'no-store', ...opts, signal: ac.signal }); } finally { clearTimeout(t); }
-  };
-
-  // When a feed entry does not say, ask youtube.com once: /shorts/<id> answers 200 for a Short and
-  // redirects to /watch for a normal video. The answer is cached for good.
-  const probeShort = async (id) => {
-    try {
-      const r = await timedFetch(`https://www.youtube.com/shorts/${id}`, { method: 'HEAD', redirect: 'manual' });
-      if (r.type === 'opaqueredirect' || (r.status >= 300 && r.status < 400)) return false;
-      if (r.status === 200 && !r.redirected) return true;
-    } catch { /* offline */ }
-    return null;
-  };
-
-  const fetchChannel = async (id) => {
-    if (inflight.has(id)) return inflight.get(id);
-    const p = (async () => {
-      const prev = feeds[id];
-      try {
-        const r = await timedFetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${encodeURIComponent(id)}`);
-        if (!r.ok) throw new Error(`feed ${r.status}`);
-        const feed = parseFeed(await r.text());
-        if (!feed) throw new Error('not a feed');
-        for (const v of feed.videos) {
-          if (v.short === null && shorts[v.id] === undefined) {
-            const s = await probeShort(v.id);
-            if (s !== null) shorts[v.id] = s;
-          } else if (v.short !== null) shorts[v.id] = v.short;
-        }
-        const videos = dropShorts(feed.videos, shorts).map(({ short, ...v }) => v);
-        feeds[id] = { at: Date.now(), videos };
-      } catch {
-        feeds[id] = { ...(prev || { videos: [] }), at: prev ? prev.at : 0, failAt: Date.now() };
-      }
-      save();
-      return feeds[id];
-    })();
-    inflight.set(id, p);
-    try { return await p; } finally { inflight.delete(id); }
-  };
-
-  // A feed cached before descriptions were kept (P2-201) is read again at once.
-  const fresh = (f, now) => f && f.at && now - f.at < FEED_TTL_MS && (f.videos || []).every((v) => 'desc' in v);
-  const retryable = (f, now) => !f || !f.failAt || now - f.failAt > RETRY_MS;
+  // Our picks are always filtered (feedTopics: the matcher whatever the parent's topic switch says).
+  const topicFilter = () => (typeof ctx.feedTopics === 'function' ? ctx.feedTopics() : typeof ctx.topics === 'function' ? ctx.topics() : null);
+  const bandOf = () => ctx.getConfig()?.ageBand || '9-12';
+  const permittedChannels = () => (channels || []).filter(c => familyChannel(c.id, ctx.getConfig()));
+  const permittedValues = () => (values || []).filter(v => familyChannel(v.channelId, ctx.getConfig()));
 
   async function videosFor({ ageBand, lang = 'en', limit = 12 } = {}) {
     await loadData();
-    const cfg = ctx.getConfig();
-    const band = typeof ageBand === 'string' && ageBand ? ageBand : (cfg && cfg.ageBand) || '9-12';
-    const list = channelsFor(channels, band, String(lang || 'en'));
-    const now = Date.now();
-    const stale = list.filter((c) => !fresh(feeds[c.id], now) && retryable(feeds[c.id], now));
-    if (stale.length) await pool(stale, CONCURRENCY, SPACING_MS, (c) => fetchChannel(c.id));
-    // Our picks are always filtered (feedTopics: the matcher whatever the parent's topic switch says).
-    const filter = typeof ctx.feedTopics === 'function' ? ctx.feedTopics() : typeof ctx.topics === 'function' ? ctx.topics() : null;
-    const lists = mergeLists(list, feeds, builtin, filter);
+    const band = bandOf(ageBand), l = String(lang || 'en'), filter = topicFilter();
+    if (ctx.getConfig()?.youtubeBlocked) return { videos: [], offline: false, stale: false, saved: false };
     const n = Math.max(1, Math.min(48, Number(limit) || 12));
-    const l = String(lang || 'en');
-    const fromChannels = mixVideos(lists, { limit: n, lang: l });
-    const picks = valuesPicks(values, { band, lang: l, day: localDay(now), n: Math.ceil(n / 3), exclude: fromChannels.map((v) => v.id), topics: filter });
-    const mixed = interleave(fromChannels.slice(0, n - picks.length), picks, n).concat(fromChannels.slice(n - picks.length)).slice(0, n);
-    const anyFresh = list.some((c) => fresh(feeds[c.id], Date.now()));
-    const chPart = mixed.filter((v) => v.src !== 'values');
-    const saved = chPart.length > 0 && chPart.every((v) => v.src === 'saved');
-    const videos = mixed.map(({ src, desc, ...v }) => v);
+    const lists = mergeLists(channelsFor(permittedChannels(), band, l), null, builtin, filter);
+    const videos = pickMix(lists, permittedValues(), { band, lang: l, day: localDay(), n, topics: filter });
     const online = globalThis.navigator ? navigator.onLine !== false : true;
-    return { videos, offline: !videos.length && !online, stale: !anyFresh, saved };
+    return { videos, offline: !videos.length && !online, stale: false, saved: false };
   }
 
-  // The side column answers at once from what is cached or built in; stale feeds refresh in the background.
   async function sideFor({ ageBand, lang = 'en', exclude = [] } = {}) {
     await loadData();
-    const cfg = ctx.getConfig();
-    const band = typeof ageBand === 'string' && ageBand ? ageBand : (cfg && cfg.ageBand) || '9-12';
-    const l = String(lang || 'en');
-    const list = channelsFor(channels, band, l);
-    const now = Date.now();
-    const stale = list.filter((c) => !fresh(feeds[c.id], now) && retryable(feeds[c.id], now));
-    if (stale.length) pool(stale, CONCURRENCY, SPACING_MS, (c) => fetchChannel(c.id)).catch(() => {});
-    const filter = typeof ctx.feedTopics === 'function' ? ctx.feedTopics() : typeof ctx.topics === 'function' ? ctx.topics() : null;
+    const band = bandOf(ageBand), l = String(lang || 'en'), filter = topicFilter();
+    if (ctx.getConfig()?.youtubeBlocked) return { videos: [] };
     const ex = (Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === 'string' && ID_RE.test(id)).slice(0, 5);
-    return { videos: sideColumn(mergeLists(list, feeds, builtin, filter), values, { band, lang: l, day: localDay(now), n: 10, exclude: ex, topics: filter }) };
+    return { videos: sideColumn(mergeLists(channelsFor(permittedChannels(), band, l), null, builtin, filter), permittedValues(), { band, lang: l, day: localDay(), n: 10, exclude: ex, topics: filter }) };
   }
 
   async function strings(lang) {
@@ -430,6 +465,7 @@ export function initVideos(ctx) {
     if (!cfg) return null;
     const b = cfg.band || {};
     return {
+      bibleAllowed: ctx.getConfig()?.bibleAllowed === true,
       focusMode: cfg.focusMode !== false, ageBand: cfg.ageBand, youtubeMode: b.youtubeMode || 'focus',
       kids: Number.isFinite(b.minAge) ? b.minAge < 13 : true, social: b.social || 'block', lang: cfg.lang || 'en',
     };
@@ -452,11 +488,17 @@ export function initVideos(ctx) {
         case 'kg:focus:side': return sideFor(msg);
         case 'kg:focus:channels': {
           await loadData();
-          const band = String(msg.ageBand || (ctx.getConfig() || {}).ageBand || '');
-          // videos: the values videos of this band (P2-175), so the 3-5 curated check lets them play.
+          const band = bandOf();
+          // videos: every video a 3-5 page may show or play (P2-367, review M2): the screened built-in videos of these
+          // channels and the values videos of this band (P2-175); screenedOnly says nothing else plays.
+          // blocked: videos that failed the screen, a second check.
+          const chs = permittedChannels().filter((c) => Array.isArray(c.bands) && c.bands.includes(band) && CH_RE.test(c.id));
+          const ids = [...chs.flatMap((c) => (Array.isArray((builtin || {})[c.id]) ? builtin[c.id] : []).map((x) => x && x.id)),
+            ...permittedValues().filter((x) => x && Array.isArray(x.bands) && x.bands.includes(band)).map((x) => x.id)];
           return {
-            channels: (channels || []).filter((c) => Array.isArray(c.bands) && c.bands.includes(band) && CH_RE.test(c.id)).map((c) => ({ id: c.id, handle: c.handle || '', name: c.name || '' })),
-            videos: (values || []).filter((v) => v && ID_RE.test(v.id) && Array.isArray(v.bands) && v.bands.includes(band)).map((v) => v.id),
+            channels: chs.map((c) => ({ id: c.id, handle: c.handle || '', name: c.name || '' })),
+            videos: [...new Set(ids.filter((id) => typeof id === 'string' && ID_RE.test(id)))],
+            blocked, screenedOnly: true, checksReady,
           };
         }
         case 'kg:focus:i18n': return { strings: await strings(String(msg.lang || (ctx.getConfig() || {}).lang || 'en')) };
@@ -467,13 +509,8 @@ export function initVideos(ctx) {
     return true;
   });
 
-  // Keep the current band's feeds warm: every 6 hours, and once a little after start.
-  try {
-    api.alarms.get(ALARM).then((a) => { if (!a) api.alarms.create(ALARM, { periodInMinutes: 360, delayInMinutes: 1 }); }).catch(() => {});
-    api.alarms.onAlarm.addListener((a) => {
-      if (a.name !== ALARM) return;
-      whenReady().then(() => { const c = ctx.getConfig(); if (c && c.focusMode !== false) return videosFor({ ageBand: c.ageBand, lang: c.lang, limit: 12 }); }).catch(() => {});
-    });
-  } catch { /* alarms unavailable */ }
+  // No feeds since P2-367: forget what older versions kept (the feed cache, the Shorts answers, the 6-hour alarm).
+  try { Promise.resolve(api.alarms.clear(ALARM)).catch(() => {}); } catch { /* alarms unavailable */ }
+  try { Promise.resolve(api.storage.local.remove([K.feeds, K.shorts])).catch(() => {}); } catch { /* storage unavailable */ }
   whenReady().then(() => writeState(ctx.getConfig())).catch(() => {});
 }

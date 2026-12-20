@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { parseFeed, feedDesc, unwanted, mergeLists, valuesPicks } from '../../ext/background/videos.js';
+import { parseFeed, feedDesc, unwanted, mergeLists, valuesPicks, pickMix } from '../../ext/background/videos.js';
 
 const sandbox = {};
 sandbox.globalThis = sandbox;
@@ -80,8 +80,10 @@ test('the grid leaves out a feed video whose description has a rule word; the pa
   assert.deepEqual(lists[0].videos.map((v) => v.id), ['aaaaaaaaaa2']);
   // Without the filter both stay (the filter does the work, not the data).
   assert.equal(mergeLists([{ id: A, lang: 'en' }], feeds, {}, null)[0].videos.length, 2);
-  const src = readFileSync(new URL('../../ext/background/videos.js', import.meta.url), 'utf8');
-  assert.match(src, /mixed\.map\(\(\{ src, desc, \.\.\.v \}\) => v\)/);
+  // What the page gets carries no description (P2-367: pickMix builds each item from its five fields).
+  const out = pickMix(mergeLists([{ id: A, lang: 'en' }], feeds, {}, null), [], { band: '9-12', day: 'd', n: 4 });
+  assert.equal(out.length, 2);
+  for (const v of out) assert.deepEqual(Object.keys(v).sort(), ['channel', 'channelId', 'id', 'published', 'title']);
 });
 
 test('values picks leave out a video whose description has a rule word', () => {

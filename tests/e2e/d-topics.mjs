@@ -6,7 +6,8 @@
 //  Y1 a YouTube-like page (fixtures-d/yt-shell.html on www.youtube.com): only our search bar shows (YouTube's box,
 //     voice button, suggestions and narrow search button hidden), its text is whole at Chrome font 20 / fixed 17
 //     and 110 % zoom at 600, 1024, 1280 and 1920 px, nothing of ours under the fixed masthead, "/" focuses ours;
-//  Y2 the grid with every channel feed failing (404) shows the built-in videos, "Showing saved videos", no offline text;
+//  Y2 the grid shows the screened built-in videos and never asks YouTube for a channel feed (P2-367: no feeds at run
+//     time), with no "saved videos" or offline text;
 //  T1 topic searches (Google, DuckDuckGo with a spelling trick, our YouTube box), a topic page, a topic site and a
 //     YouTube watch title go to the topic page with the helpline line; result titles are hidden; ordinary look-alike
 //     pages and a helpline pass; the parent allows a page with the PIN; the parent page switch turns it all off.
@@ -82,7 +83,7 @@ const server = createServer((req, res) => {
   const u = new URL(req.url, `https://${host}`);
   if (req.url === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (host === 'i.ytimg.com') { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')); }
-  if (host === 'www.youtube.com' && u.pathname.startsWith('/feeds/')) { hits.feeds++; res.writeHead(404); return res.end('not found'); } // the outage
+  if (host === 'www.youtube.com' && u.pathname.startsWith('/feeds/')) { hits.feeds++; res.writeHead(404); return res.end('not found'); } // any feed request counts (Y2 expects none)
   if (host === 'www.youtube.com' && u.pathname.startsWith('/shorts/')) { res.writeHead(404); return res.end(); }
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
   if (host === 'www.youtube.com') return res.end(ytPage(u));
@@ -217,7 +218,7 @@ try {
       check(`Y1 ${tag}: only our search bar shows (YouTube's box, voice, suggestions, narrow button, chip bar hidden)`, s.ours && !s.ytBox && !s.voice && !s.sugg && !s.narrow && !s.chips && !s.mSearch, JSON.stringify({ ours: s.ours, yt: s.ytBox, voice: s.voice, sugg: s.sugg, narrow: s.narrow, chips: s.chips, m: s.mSearch, dbg: s.dbg }));
       check(`Y1 ${tag}: our box is whole and below the masthead (text fits, no side scroll)`, s.belowMast && s.inView && s.btnFits && s.phFits && !s.sideScroll && s.inputFont >= 20, JSON.stringify({ below: s.belowMast, view: s.inView, btn: s.btnFits, ph: s.phFits, font: s.inputFont, side: s.sideScroll }));
       if (width === 1280) {
-        check(`Y2 ${tag}: feeds answer 404, the built-in videos show with "Showing saved videos", no offline text, no feed`, s.cards >= 4 && s.saved === 'Showing saved videos.' && !s.offline && !s.feed && hits.feeds > 0, `${s.cards} cards, feeds asked ${hits.feeds}`);
+        check(`Y2 ${tag}: the screened built-in videos show, no channel feed is asked for, no "saved" or offline text, no YouTube feed`, s.cards >= 4 && s.saved === '' && !s.offline && !s.feed && hits.feeds === 0, `${s.cards} cards, saved "${s.saved}", feeds asked ${hits.feeds}`);
         if (motion === 'reduce') { shot = join(SHOTS, 'p2-161-yt-home-1280-font20-zoom110.png'); await p.screenshot({ path: shot }); }
       }
       if (width === 600 && motion === 'reduce') await p.screenshot({ path: join(SHOTS, 'p2-161-yt-home-600-font20-zoom110.png') });

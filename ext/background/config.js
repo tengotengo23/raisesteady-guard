@@ -65,7 +65,10 @@ export function resolveConfig({ bands, managed, local, agent, uiLang, localExtra
   const waiting = !!(a && a.setup === true);
   const btSrc = m ? a?.bedtime : s.bedtime;
   const bedtime = btSrc === null || btSrc === false ? null : (normBedtime(btSrc) || normBedtime(bandEntry.bedtime));
-  const focusMode = pick(bool(m ? a?.focusMode : s.focusMode), bool(m?.focusMode), true);
+  const preferences = m ? a : s;
+  const screenedOnly = bandEntry.youtubeMode === 'curated' || preferences?.screenedOnly === true;
+  const bibleAllowed = preferences?.bibleAllowed === true && bandEntry.minAge >= 9;
+  const focusMode = screenedOnly || pick(bool(m ? a?.focusMode : s.focusMode), bool(m?.focusMode), true);
   const adblock = pick(bool(m ? a?.adblock : s.adblock), bool(m?.adblock), true);
   // Topic filter (P2-161): on unless the parent switched it off (old agents and settings: on).
   const topics = pick(bool(m ? a?.topics : s.topics), bool(m?.topics), true);
@@ -77,7 +80,9 @@ export function resolveConfig({ bands, managed, local, agent, uiLang, localExtra
   for (const k of CAT_KEYS) cats[k] = pick(bool(catSrc[k]), bool(catPol[k]), topics);
   return {
     ageBand: bandEntry.id || ageBand,
-    band: { ...bandEntry, browseMin: limits.browseMin, videoMin: limits.videoMin, bedtime, ...(waiting ? { breakEveryMin: 0 } : {}) },
+    finishSelf: !m && s.finishSelf === true && !!s.pin,
+    blockAI: preferences?.blockAI === true, bibleAllowed,
+    band: { ...bandEntry, ...(screenedOnly ? { youtubeMode: 'curated' } : {}), browseMin: limits.browseMin, videoMin: limits.videoMin, bedtime, ...(waiting ? { breakEveryMin: 0 } : {}) },
     focusMode, adblock, topics, cats,
     standalone: !m,
     lang: pickLang(uiLang),

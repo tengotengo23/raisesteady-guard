@@ -3,7 +3,10 @@
 // The feature modules are started from here with ctx = { getConfig, onConfig(cb), api, ready }.
 
 import '../content/topics.js'; // defines globalThis.KGTopics (topic filter, P2-161)
+import { finishAt, withFinish } from './finish.js';
 import { initVideos } from './videos.js';
+import { observePlayer, playedID } from './playback.js';
+import { validVideoID, videoUntil, watchID } from './video-pass.js';
 import { initAdblock } from './adblock.js';
 import { BUILD } from './build-info.js';
 import { APP_NAME } from '../ui/brand.js';
@@ -61,7 +64,8 @@ function serial(fn) {
 // ---- feature hooks (registered in the first turn so their listeners can wake the worker) ----
 const ctx = {
   api,
-  getConfig: () => (cfg ? publicConfig(cfg) : null),
+  getConfig: () => (cfg ? { ...publicConfig(cfg), bibleAllowed: cfg.bibleAllowed,
+    youtubeBlocked: inDomains('youtube.com', cfg.block) } : null),
   // The topic matcher with the parent's category switches (P2-294: sexual always on).
   topics: () => (cfg ? topics.only(catsOf(cfg)) : null),
   // The matcher always (P2-175): what we recommend never carries these titles, whatever the switch says.
@@ -79,7 +83,7 @@ async function reloadConfig() {
   const local = await readLocalSettings(api);
   const extra = grants.day === today() ? grants.extraMin : 0;
   const next = resolveConfig({ bands, managed, local, agent: agentState, uiLang: uiLang(), localExtraMin: extra });
-  const pubChanged = !cfg || JSON.stringify(publicConfig(next)) !== JSON.stringify(publicConfig(cfg));
+  const pubChanged = !cfg || JSON.stringify(cfg.block) !== JSON.stringify(next.block) || cfg.bibleAllowed !== next.bibleAllowed || cfg.blockAI !== next.blockAI || JSON.stringify(publicConfig(next)) !== JSON.stringify(publicConfig(cfg));
   const langChanged = !cfg || cfg.lang !== next.lang;
   cfg = next;
   if (langChanged) t = await loadI18n('core', cfg.lang);
@@ -130,14 +134,15 @@ function guardState(nowMs = Date.now()) {
   const limits = !fresh && sched ? limitsOn(nowMs, sched, clock()) : cfg.limits;
   const lim = limitStatus(used, { ...limits, extraMin: cfg.extraMin });
   const managed = !cfg.standalone && !!agentState;
-  return {
+  const state = {
     used, ...lim, limits,
-    // managed and the agent answered lately: its bedtimeActive; else our clock (the agent's offset when known)
-    bedtime: fresh && typeof agentState.bedtimeActive === 'boolean' ? agentState.bedtimeActive : sched ? isBedtimeSched(nowMs, sched, clock()) : isBedtimeAt(nowMs, cfg.bedtime, clock()),
+    // Do not let a cached "awake" answer delay a scheduled bedtime.
+    bedtime: !!(fresh && agentState.bedtimeActive) || (sched ? isBedtimeSched(nowMs, sched, clock()) : isBedtimeAt(nowMs, cfg.bedtime, clock())),
     paused: managed && (fresh && typeof agentState.paused === 'boolean' ? agentState.paused : isPausedAt(nowMs, agentState.pausedUntil)),
-    homework: managed && (fresh && typeof agentState.homework === 'boolean' ? agentState.homework : !!sched && isHomeworkAt(nowMs, sched, clock())),
+    homework: managed && (!!(fresh && agentState.homework) || !!sched && isHomeworkAt(nowMs, sched, clock())),
     // P2-294: YouTube Shorts addresses never play as Shorts; the 3-5 band (curated) gets the block page.
     shorts: cfg.band && cfg.band.youtubeMode === 'curated' ? 'block' : 'watch',
+    blockAI: cfg.blockAI,
     allow: cfg.allow, block: cfg.block, learning: learn.hosts, learningPaths: learn.paths,
     content: contentDay.day === day ? contentDay.domains : [],
     helplines: topics.helplines(),
@@ -145,9 +150,39 @@ function guardState(nowMs = Date.now()) {
     valuesDomains: topics.only(catsOf(cfg)).valuesDomains(),
     contentUrls: contentDay.day === day ? contentDay.urls || [] : [],
   };
+  const c = clock(), weekday = c.weekday(nowMs);
+  const local = cfg.standalone;
+  const record = local ? (grants.day === day ? grants.finish || {} : {}) : fresh && agentState.finish;
+  const finish = cfg.hasPin && finishAt(state,{
+    day:local ? day : agentState?.day, record, self:local ? cfg.finishSelf : !!record?.self,
+    bed:sched ? bedtimeNow(nowMs,sched,c) : cfg.bedtime, now:nowMs, clock:c,
+    homeworkStart:weekday >= 1 && weekday <= 5 ? sched?.homework?.start : null,
+  });
+  return withFinish(state, finish || null, nowMs);
+}
+
+// A worker may sleep between ticks, so back the precise timeout with an alarm.
+const FINISH_ALARM = 'kg-finish-end';
+let finishTimer, finishDeadline = 0;
+function scheduleFinish(until = 0) {
+  if (finishDeadline === until) return;
+  clearTimeout(finishTimer);
+  finishDeadline = until;
+  if (until) {
+    finishTimer = setTimeout(endFinish,Math.max(0,until-Date.now()));
+    api.alarms.create(FINISH_ALARM,{when:until});
+  } else api.alarms.clear(FINISH_ALARM).catch(()=>{});
+}
+function endFinish() {
+  finishDeadline = 0;
+  ready.then(()=>serial(async()=>{
+    await applyGuard(); // Restore time rules before any network wait.
+    await tick();
+  })).catch(()=>{});
 }
 
 async function applyGuard(s = guardState()) {
+  scheduleFinish(s.finish?.until);
   let changed = false;
   try { changed = await applyRules(api, s); } catch (e) { console.warn('[kg] rules', e); }
   if (changed) {
@@ -172,7 +207,8 @@ async function releaseFor(msg, sender) {
   } else {
     await serial(() => {}); // a sync another block page started: read the state after it, not before
   }
-  if (!lifted(reason, guardState())) return { url: null };
+  const state = guardState();
+  if (!lifted(reason, state)) return { url: null, finish:state.finish };
   const want = sender.tab ? attempted.get(sender.tab.id) : null;
   return { url: want && /^https?:/.test(want) ? want : api.runtime.getURL('pages/newtab.html') };
 }
@@ -195,7 +231,14 @@ async function syncAgent() {
   if (cfg.standalone) return;
   lastSync = Date.now();
   const day = usage.day;
-  const st = await agent.usage(takeReport(usage));
+  const report = takeReport(usage);
+  if (agentFresh() && agentState.showPlayback === true && focused && day === agentState.day) {
+    for (const v of videoTabs.values()) {
+      const id = playedID(v.sample, lastSync);
+      if (id) { report.playingVideo = id; break; }
+    }
+  }
+  const st = await agent.usage(report);
   if (!st) return;
   settleReport(usage, day);
   const before = agentState && JSON.stringify({ ...agentState, used: 0, now: 0, fetchedAt: 0, bedtimeActive: 0 });
@@ -205,8 +248,13 @@ async function syncAgent() {
 
 /** Store a fresh agent answer: keep its UTC offset, and follow its day (never the local one). */
 async function setAgentState(st) {
+  // A temporary video permission must never be replayed from disk.
+  const { videoPass: _pass, ...cacheable } = st;
+  if (st.showPlayback !== true || agentState?.day !== st.day) {
+    for (const v of videoTabs.values()) delete v.sample;
+  }
   const off = parseOffsetMin(st.now);
-  agentState = { ...st, fetchedAt: Date.now(), offsetMin: off != null ? off : (agentState && agentState.offsetMin != null ? agentState.offsetMin : null) };
+  agentState = { ...cacheable, fetchedAt: Date.now(), offsetMin: off != null ? off : (agentState && agentState.offsetMin != null ? agentState.offsetMin : null) };
   usage = reconcileDay(usage, st.day);
   await api.storage.local.set({ [K.agentState]: agentState, [K.usage]: usage });
 }
@@ -226,7 +274,7 @@ async function tick() {
   usage = observe(usage, nowMs, await currentObs(), clock());
   if (!cfg.standalone && nowMs - lastSync >= SYNC_MS) await syncAgent();
   if (usage.day !== before) await newDay();
-  const s = guardState(nowMs);
+  const s = guardState(Date.now());
   const sched = agentSched();
   const bedNow = !agentFresh() && sched ? bedtimeNow(nowMs, sched, clock()) : cfg.bedtime;
   for (const kind of dueNotices(usage, s, { breakEveryMin: cfg.band.breakEveryMin, minutesToBed: minutesUntilBedtimeAt(nowMs, bedNow, clock()) })) notify(kind);
@@ -319,6 +367,45 @@ async function verifyPin(pin) {
   return guardedCheck(lockStore, Date.now(), () => checkPinHash(pin, local.pin));
 }
 
+async function checkVideoPass(id, url) {
+  if (cfg.standalone || cfg.band?.youtubeMode !== 'curated' || !validVideoID(id) || watchID(url) !== id) return { until: 0 };
+  const token = cfg.agentToken;
+  const started = Date.now();
+  const st = await agent.state();
+  if (token !== cfg.agentToken || cfg.standalone) return { until: 0 };
+  return { until: videoUntil(id, url, st, guardState(), started) };
+}
+
+// The displayed step and day are an optimistic check, never the authority.
+// Run the whole transition in the worker queue, including the storage write.
+async function takeFinish(msg) {
+  if (!cfg.standalone) await syncAgent();
+  const step = guardState().finish;
+  if (!step?.next || step.next !== msg.minutes || step.day !== msg.day) return {ok:false};
+  const pin = String(msg.pin || '');
+  if (!pin && !step.self) return {ok:false};
+  if (cfg.standalone) {
+    if (pin) {
+      const checked = await verifyPin(pin);
+      if (!checked.ok) return checked;
+    }
+    const active = guardState().finish;
+    if (!active?.next || active.next !== step.next || active.day !== step.day || (!pin && !active.self)) return {ok:false};
+    const next = { ...(grants.day === step.day ? grants : {day:step.day,extraMin:0}),
+      finish:{used:step.used+1,until:active.proposed,byChild:!pin} };
+    await api.storage.local.set({[K.grants]:next});
+    grants=next;
+  } else {
+    const token=cfg.agentToken;
+    const r=await agent.grant({kind:'finish',pin,day:step.day,minutes:step.next});
+    if (!r.ok || !r.state?.finish?.until || token!==cfg.agentToken || cfg.standalone) return {ok:false, offline:r.offline, locked:r.locked};
+    await setAgentState(r.state);
+    await reloadConfig();
+  }
+  const result=await tick();
+  return {ok:!!result.finish?.until,time:result.finish?.time};
+}
+
 async function grant(msg) {
   const kind = msg.kind;
   const minutes = Number(msg.minutes);
@@ -326,9 +413,13 @@ async function grant(msg) {
   if (kind === 'extra' && ![15, 30, 60].includes(minutes)) return { ok: false, error: 'minutes' };
   if (kind === 'allow' && !domain) return { ok: false, error: 'domain' };
   if (kind === 'resume' && cfg.standalone) return { ok: false, error: 'kind' };
-  if (kind !== 'extra' && kind !== 'allow' && kind !== 'resume') return { ok: false, error: 'kind' };
+  if (kind === 'video' && (cfg.standalone || !validVideoID(msg.videoId))) return { ok: false, error: 'video' };
+  if (!['extra', 'allow', 'resume', 'video'].includes(kind)) return { ok: false, error: 'kind' };
   if (!cfg.standalone) {
-    const body = kind === 'extra' ? { pin: String(msg.pin), kind, minutes } : kind === 'allow' ? { pin: String(msg.pin), kind, domain } : { pin: String(msg.pin), kind };
+    const body = { pin: String(msg.pin), kind };
+    if (kind === 'extra') body.minutes = minutes;
+    if (kind === 'allow') body.domain = domain;
+    if (kind === 'video') body.videoId = msg.videoId;
     const r = await agent.grant(body);
     if (r.ok && r.state) await setAgentState(r.state);
     if (r.ok) { await reloadConfig(); await serial(tick); }
@@ -337,9 +428,11 @@ async function grant(msg) {
   const v = await verifyPin(msg.pin);
   if (!v.ok) return v;
   if (kind === 'extra') {
-    const base = grants.day === today() ? grants.extraMin : 0;
-    grants = { day: today(), extraMin: Math.min(base + minutes, 600) };
-    await api.storage.local.set({ [K.grants]: grants });
+    await serial(async () => {
+      const base = grants.day === today() ? grants : {day:today(),extraMin:0};
+      grants = { ...base, extraMin: Math.min(base.extraMin + minutes, 600) };
+      await api.storage.local.set({ [K.grants]: grants });
+    });
   } else {
     const local = await readLocalSettings(api);
     local.allow = cleanDomains([...(local.allow || []), domain]);
@@ -354,13 +447,14 @@ async function grant(msg) {
 // A request from the child at the block page (P2-160): sent like usage, with the account token; no PIN.
 async function childRequest(msg) {
   if (cfg.standalone) return { ok: false, error: 'standalone' };
-  const kind = msg.kind === 'site' ? 'site' : msg.kind === 'time' ? 'time' : null;
+  const kind = ['site', 'time', 'video'].includes(msg.kind) ? msg.kind : null;
   const domain = kind === 'site' ? cleanDomain(msg.domain) : '';
   if (!kind || (kind === 'site' && !domain)) return { ok: false, error: 'kind' };
+  if (kind === 'video' && !validVideoID(msg.videoId)) return { ok: false, error: 'video' };
   const note = [...String(msg.note ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()].slice(0, 140).join('');
-  const key = `${kind}|${domain}`, now = Date.now();
+  const key = `${kind}|${kind === 'video' ? msg.videoId : domain}`, now = Date.now();
   if (now - (lastRequest.get(key) || 0) < 10000) return { ok: true, dup: true };
-  const r = await agent.request(kind === 'site' ? { kind, domain, note } : { kind, note });
+  const r = await agent.request(kind === 'site' ? { kind, domain, note } : kind === 'video' ? { kind, videoId: msg.videoId, note } : { kind, note });
   if (r.ok) lastRequest.set(key, now);
   return r;
 }
@@ -389,6 +483,10 @@ function validSettings(inp) {
   if (inp.bedtime === null || inp.bedtime === false) out.bedtime = null;
   else if (inp.bedtime) { const b = normBedtime(inp.bedtime); if (!b) throw new Error('bedtime'); out.bedtime = b; }
   out.focusMode = inp.focusMode !== false;
+  out.finishSelf = inp.finishSelf === true;
+  out.blockAI = inp.blockAI === true;
+  out.bibleAllowed = inp.bibleAllowed === true;
+  out.screenedOnly = inp.screenedOnly === true;
   out.adblock = inp.adblock !== false;
   out.topics = inp.topics !== false;
   // P2-294: one switch per category; a missing key follows the legacy switch.
@@ -435,14 +533,21 @@ async function statusView() {
   const s = guardState();
   return {
     config: publicConfig(cfg),
+    libraryBlocked: inDomains('raisesteady.com', cfg.block),
+    youtubeBlocked: inDomains('youtube.com', cfg.block),
+    bibleAllowed: cfg.bibleAllowed === true,
     used: s.used,
     browseLeftSec: finite(s.browseLeftSec), videoLeftSec: finite(s.videoLeftSec),
     timeOver: s.timeOver, videoOver: s.videoOver, bedtimeActive: s.bedtime,
+    finish: s.finish,
     bedtime: cfg.bedtime, limits: s.limits, extraMin: cfg.extraMin,
     paused: s.paused, pausedUntil: s.paused && agentState ? agentState.pausedUntilHM || hm(agentState.pausedUntil) : null,
     homework: s.homework, homeworkEnd: s.homework ? (agentState && (agentState.homeworkEnd || (agentState.schedule && agentState.schedule.homework && agentState.schedule.homework.end))) || null : null,
+    tutor: agentFresh() && agentState.tutor === true && !s.paused && !s.bedtime,
+    showPlayback: !cfg.standalone && agentState?.showPlayback === true,
     searchesOn: !cfg.standalone && !!agentState && agentState.searches === true,
     canRequest: !cfg.standalone,
+    canRequestVideo: !cfg.standalone && cfg.band?.youtubeMode === 'curated' && agentState?.videoRequests === true,
     standalone: cfg.standalone, setupDone: cfg.setupDone, hasPin: cfg.hasPin,
     parentUrl: cfg.standalone ? api.runtime.getURL('pages/options.html') : `http://127.0.0.1:${cfg.agentPort}/parent`,
     agentOnline: agent.isOnline(),
@@ -460,12 +565,21 @@ async function handle(msg, sender) {
   const type = msg.type.slice('kg:core:'.length);
   if (type === 'config') return publicConfig(cfg);
   if (isWebFrame(sender)) {
+    if (type === 'video-pass' && sender.frameId === 0) return checkVideoPass(msg.videoId, sender.tab.url);
     if (type === 'video') {
       const tabId = sender.tab.id;
       const host = hostOf(sender.tab.url) || hostOf(sender.url);
       const key = `${tabId}:${sender.frameId || 0}`;
-      if (msg.playing) videoTabs.set(key, { playing: true, at: Date.now(), host, url: sender.tab.url });
-      else videoTabs.delete(key);
+      if (msg.playing) {
+        const at = Date.now();
+        const enabled = focused && agentFresh() && agentState.showPlayback === true && msg.watchPlaying === true;
+        const prev = videoTabs.get(key)?.sample;
+        const sample = observePlayer(prev, sender, at, enabled);
+        // Send at the first confirmed heartbeat. A short viewing session can
+        // finish before the usual minute-long reporting interval.
+        if (playedID(sample, at) && !playedID(prev, at)) lastSync = 0;
+        videoTabs.set(key, { playing: true, at, host, url: sender.tab.url, sample });
+      } else videoTabs.delete(key);
       const s = await serial(tick);
       const over = s.videoOver && !isLearningUrl(sender.tab.url, learn) && !helplineHost(host, topics);
       if (over && msg.playing) {
@@ -482,14 +596,25 @@ async function handle(msg, sender) {
   if (!isExtPage(sender)) return { error: 'forbidden' };
   switch (type) {
     case 'status': return statusView();
+    case 'tutor':
+      if (sender.url !== api.runtime.getURL('pages/newtab.html') || sender.frameId !== 0 ||
+          !agentFresh() || agentState.tutor !== true || typeof msg.skill !== 'string' ||
+          typeof msg.event !== 'string' || msg.skill.length > 10 || msg.event.length > 12) return null;
+      return agent.tutor(msg.skill, msg.event);
     case 'attempted': {
       const url = sender.tab ? attempted.get(sender.tab.id) || null : null;
       return { url, host: url ? hostOf(url) : null };
     }
     case 'blocked-shown': return blockedShown(msg, sender);
     case 'release': return releaseFor(msg, sender);
+    case 'video-pass': return checkVideoPass(msg.videoId, 'https://www.youtube.com/watch?v=' + msg.videoId);
     case 'pin': return verifyPin(msg.pin);
-    case 'grant': return grant(msg);
+    case 'grant':
+      if (msg.kind === 'finish') {
+        if (sender.url.split('?')[0] !== api.runtime.getURL('pages/blocked.html') || sender.frameId !== 0) return {ok:false};
+        return serial(()=>takeFinish(msg));
+      }
+      return grant(msg);
     case 'request': return childRequest(msg);
     case 'settings-get': {
       if (!cfg.standalone) return { ok: true, managed: true };
@@ -532,7 +657,7 @@ api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
 // ---- events ----
 const kick = () => { ready.then(() => serial(tick)).catch(() => {}); };
-api.alarms.onAlarm.addListener((a) => { if (a.name === TICK) kick(); });
+api.alarms.onAlarm.addListener((a) => { if (a.name === TICK) kick(); else if (a.name === FINISH_ALARM) endFinish(); });
 api.windows.onFocusChanged.addListener((id) => { focused = id !== api.windows.WINDOW_ID_NONE; kick(); });
 api.idle.onStateChanged.addListener((st) => { idleState = st; kick(); });
 api.tabs.onActivated.addListener(kick);

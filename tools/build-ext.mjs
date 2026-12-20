@@ -14,6 +14,7 @@ import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { deflateSync } from 'node:zlib';
+import { screenedProblem } from './screen-lib.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const EXT = join(ROOT, 'ext');
@@ -26,6 +27,16 @@ const readJSON = (p) => JSON.parse(readFileSync(p, 'utf8'));
 const writeJSON = (p, v) => writeFileSync(p, JSON.stringify(v, null, 2) + '\n');
 
 // ---- 1. shared data ----
+// Every build, dev builds too, refuses a video list that has not passed the current screen with all its term lists
+// (P2-367), before anything is copied: run tools/update-videos.mjs --out <file>, then tools/screen-videos.mjs --in
+// <file>. --dev-public-only (dev builds only) takes lists screened without the private term list.
+const publicOnly = process.argv.includes('--dev-public-only');
+if (publicOnly && !devOnly) fail('--dev-public-only is for dev builds (--dev) only');
+for (const f of ['videos.json', 'values-videos.json']) {
+  if (!existsSync(join(SHARED, f))) continue;
+  const why = screenedProblem(readJSON(join(SHARED, f)), { allowPublicOnly: publicOnly });
+  if (why) fail(`shared/${f}: ${why}: run tools/screen-videos.mjs`);
+}
 mkdirSync(join(EXT, 'data'), { recursive: true });
 // values-queries.json and values-review.json are build inputs of tools/update-values-videos.mjs (P2-175), not runtime data.
 const SKIP_SHARED = new Set(['ext-ids.json', 'unsupported-browsers.json', 'pc-apps.json', 'values-queries.json', 'values-review.json']);

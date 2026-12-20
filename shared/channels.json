@@ -13,7 +13,9 @@
     "songs",
     "early learning"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCJkWoS4RsldA1coEIot5yDA",
@@ -27,22 +29,9 @@
     "songs",
     "early learning"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UCnBdzaRy-Ky9Vh54XJlFz1Q",
-   "handle": "@StorylineOnline",
-   "name": "StorylineOnline",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "topics": [
-    "stories",
-    "reading"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC2ri4rEb8abnNwXvTjg5ARw",
@@ -55,20 +44,9 @@
    "topics": [
     "early learning"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UCJ5dVwsCLKlWuOZyi7WDwfw",
-   "handle": "@BrainPOP",
-   "name": "BrainPOP",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "topics": [
-    "school subjects"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCfPyVJEBD7Di1YYjTdS2v8g",
@@ -81,7 +59,9 @@
    "topics": [
     "school subjects"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC5XMF3Inoi8R9nSI8ChOsdQ",
@@ -97,7 +77,9 @@
     "art",
     "drawing"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC4a-Gbdw7vOaccHmFo40b9g",
@@ -113,7 +95,9 @@
     "school subjects",
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCUHW94eEFW7hkUMVaZz4eDg",
@@ -126,7 +110,9 @@
    "topics": [
     "physics"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCHnyfMqiRRG1u-2MsSQLbXA",
@@ -139,7 +125,9 @@
    "topics": [
     "science"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC6107grRI4m0o2-emgoDnAA",
@@ -154,7 +142,9 @@
     "science",
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCY1kMZp36IQSyNx_9h4mpCg",
@@ -168,7 +158,9 @@
     "engineering",
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCEIwxahdLz7bap-VDs9h35A",
@@ -183,7 +175,9 @@
     "science",
     "experiments"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCj1VqrHhDte54oLgPG4xpuQ",
@@ -197,7 +191,9 @@
     "engineering",
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCR1IuLEqb6UEA_zQ81kwXfg",
@@ -210,7 +206,9 @@
    "topics": [
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCoxcjq-8xIDTYp3uz647V5A",
@@ -223,7 +221,9 @@
    "topics": [
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCYO_jab_esuFRV4b17AJtAw",
@@ -236,7 +236,9 @@
    "topics": [
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCSju5G2aFaWMqn-_0YBtq5A",
@@ -249,7 +251,9 @@
    "topics": [
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC1_uAIS3r8Vu6JjXWvastJg",
@@ -261,7 +265,9 @@
    "topics": [
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCvjgXvBlbQiydffZU7m1_aw",
@@ -275,7 +281,9 @@
     "coding",
     "creative coding"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC8butISFwT-Wl7EV0hUK0BQ",
@@ -288,7 +296,9 @@
    "topics": [
     "coding"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCs_uv3QyUIQjBoL1Ij5BdlQ",
@@ -303,7 +313,9 @@
     "how things work",
     "cartoons"
    ],
-   "lang": "ru"
+   "lang": "ru",
+   "kind": "cartoon",
+   "pri": 0
   },
   {
    "id": "UC5A-Wp9ujcr5g9sYagAafEA",
@@ -318,7 +330,9 @@
     "cartoons",
     "stories"
    ],
-   "lang": "ru"
+   "lang": "ru",
+   "kind": "cartoon",
+   "pri": 0
   },
   {
    "id": "UCdgDIIKpFlpHB1L0LZnh5EQ",
@@ -331,7 +345,9 @@
    "topics": [
     "cartoons"
    ],
-   "lang": "ru"
+   "lang": "ru",
+   "kind": "cartoon",
+   "pri": 0
   },
   {
    "id": "UCXRPWm72nrs5sK7fNTSXZrw",
@@ -347,7 +363,9 @@
     "fables",
     "reading"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "cartoon",
+   "pri": 0
   },
   {
    "id": "UCBx2mmZhRBkPC2MK4bqcSHQ",
@@ -361,7 +379,9 @@
     "nature",
     "stories"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "cartoon",
+   "pri": 0
   },
   {
    "id": "UCS7H8U-n5mINVJjJsaRtGHg",
@@ -375,7 +395,9 @@
    "topics": [
     "cartoons"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "cartoon",
+   "pri": 0
   },
   {
    "id": "UCVcQH8A634mauPrGbWs7QlQ",
@@ -389,35 +411,9 @@
     "songs",
     "early learning"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UCu59yAFE8fM0sVNTipR4edw",
-   "handle": "@MashaBearEN",
-   "name": "Masha and The Bear",
-   "bands": [
-    "3-5",
-    "6-8"
-   ],
-   "topics": [
-    "cartoons"
-   ],
-   "lang": "en"
-  },
-  {
-   "id": "UCiDJtJKMICpb9B1qf7qjEOA",
-   "handle": "@tested",
-   "name": "Adam Savage's Tested",
-   "bands": [
-    "9-12",
-    "13-15",
-    "16-17"
-   ],
-   "topics": [
-    "making",
-    "engineering"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCWizIdwZdmr43zfxlCktmNw",
@@ -432,7 +428,9 @@
     "making",
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC4v2tQ8GqP0RbmAzhp4IFkQ",
@@ -447,7 +445,9 @@
     "making",
     "how things work"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCu99W5TTPAucVN83TYQtCqQ",
@@ -461,7 +461,9 @@
     "family",
     "nature"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCRix1GJvSBNDpEFY561eSzw",
@@ -476,7 +478,9 @@
     "making",
     "ideas"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC4sEmXUuWIFlxRIFBRV6VXQ",
@@ -489,7 +493,9 @@
    "topics": [
     "history"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCqBiWcuTF8IaLH7wBqnihsQ",
@@ -502,7 +508,9 @@
    "topics": [
     "history"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCBa659QWEk1AI4Tg--mrJ2A",
@@ -517,7 +525,9 @@
     "how things work",
     "ideas"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCzr30osBdTmuFUS8IfXtXmg",
@@ -531,7 +541,9 @@
     "making",
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCwyVRKfytvjSF6q5s7noKZQ",
@@ -545,7 +557,9 @@
     "maths",
     "science"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC-biucJWhM8HwjsQ96uoIUw",
@@ -560,7 +574,9 @@
     "drawing",
     "art"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC1VLQPn9cYSqx8plbk9RxxQ",
@@ -575,7 +591,9 @@
     "experiments",
     "physics"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCSIvk78tK2TiviLQn4fSHaw",
@@ -589,7 +607,9 @@
     "physics",
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCVGVbOl6F5rGF4wSYS6Y5yQ",
@@ -604,7 +624,9 @@
     "nature",
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCstwpLSByklww1YojZN-KiQ",
@@ -617,7 +639,9 @@
    "topics": [
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCivA7_KLKWo43tFcCkFvydw",
@@ -631,7 +655,9 @@
     "experiments",
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCdOM6Qc53TcWuExrnDLVjXg",
@@ -644,7 +670,9 @@
    "topics": [
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC_SvYP0k05UKiJ_2ndB02IA",
@@ -657,7 +685,9 @@
    "topics": [
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCworsKCR-Sx6R6-BnIjS2MA",
@@ -671,7 +701,9 @@
     "making",
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCtESv1e7ntJaLJYKIO1FoYw",
@@ -686,21 +718,9 @@
     "science",
     "experiments"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UCjxu5mHqZnVlb_8-Zjv-D1A",
-   "handle": "@GenerationGenius",
-   "name": "GenerationGenius",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "topics": [
-    "science",
-    "school subjects"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCeaKRrrpWiQFJJmiuon2WoQ",
@@ -715,19 +735,9 @@
     "nature",
     "making"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UC9pgQfOXRsp4UKrI8q0zjXQ",
-   "handle": "@lindybeige",
-   "name": "Lindybeige",
-   "bands": [
-    "16-17"
-   ],
-   "topics": [
-    "history"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCq0EGvLTyy-LLT1oUSO_0FQ",
@@ -740,7 +750,9 @@
    "topics": [
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCxr2d4As312LulcajAkKJYw",
@@ -755,7 +767,9 @@
     "history",
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCcXhhVwCT6_WqjkEniejRJQ",
@@ -770,7 +784,9 @@
     "making",
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC22BdTgxefuvUivrjesETjg",
@@ -783,7 +799,9 @@
    "topics": [
     "history"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC52kszkc08-acFOuogFl5jw",
@@ -797,7 +815,9 @@
     "maths",
     "physics"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCdp4_l1vPmpN-gDbUwhaRUQ",
@@ -811,7 +831,9 @@
     "how things work",
     "engineering"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCiEk4xHBbz0hZNIBBpowdYQ",
@@ -825,7 +847,9 @@
    "topics": [
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCy0tKL1T7wFoYcxCe0xjN6Q",
@@ -838,34 +862,9 @@
    "topics": [
     "how things work"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UCvQagFNHMrGgQpYunk4rHXg",
-   "handle": "@BrightlyStorytime",
-   "name": "Brightly Storytime",
-   "bands": [
-    "3-5",
-    "6-8"
-   ],
-   "topics": [
-    "stories",
-    "reading"
-   ],
-   "lang": "en"
-  },
-  {
-   "id": "UCGfA6UdZEmpIwBZ4btAKkgA",
-   "handle": "@VooksStorybooks",
-   "name": "Vooks - Stories and Read Alouds for Kids",
-   "bands": [
-    "3-5",
-    "6-8"
-   ],
-   "topics": [
-    "stories"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCONd1SNf3_QqjzjCVsURNuA",
@@ -880,7 +879,9 @@
     "animals",
     "nature"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCFtc3XdXgLFwhlDajMGK69w",
@@ -895,7 +896,9 @@
     "experiments",
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC9-y-6csu5WGm29I7JiwpnA",
@@ -908,7 +911,9 @@
    "topics": [
     "coding"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC_kg1A_YPAa66hZWq7VPg7Q",
@@ -922,7 +927,9 @@
    "topics": [
     "nature"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCsDxB-CSMQ0Vu_hTag7-2UQ",
@@ -936,7 +943,9 @@
     "art",
     "drawing"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCbsfyGlrjrKQC0gbzK0-EiA",
@@ -950,20 +959,9 @@
    "topics": [
     "how things work"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UCvBqzzvUBLCs8Y7Axb-jZew",
-   "handle": "@sixtysymbols",
-   "name": "Sixty Symbols",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "topics": [
-    "physics"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCBB7sYb14uBtk8UqSQYc9-w",
@@ -977,7 +975,9 @@
    "topics": [
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCfIqCzQJXvYj9ssCoHq327g",
@@ -992,21 +992,9 @@
     "making",
     "how things work"
    ],
-   "lang": "en"
-  },
-  {
-   "id": "UCUK0HBIBWgM2c4vsPhkYY4w",
-   "handle": "@theslowmoguys",
-   "name": "The Slow Mo Guys",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "topics": [
-    "experiments",
-    "physics"
-   ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UClsFdM0HzTdF1JYoraQ0aUw",
@@ -1021,7 +1009,9 @@
     "engineering",
     "making"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UC3dEvA1is6-0_yuei9iCdEw",
@@ -1036,7 +1026,9 @@
     "drawing",
     "art"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCno-YPZ8BiLrN0Wbl8qICFA",
@@ -1051,7 +1043,9 @@
     "drawing",
     "art"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCMrMVIBtqFW6O0-MWq26gqw",
@@ -1066,7 +1060,9 @@
     "making",
     "how things work"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCU0LJ9et5Tb3m7COFzShgLg",
@@ -1081,7 +1077,9 @@
     "animals",
     "nature"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCBuMwlP7kHkNxdPAqtFSJTw",
@@ -1095,7 +1093,9 @@
    "topics": [
     "maths"
    ],
-   "lang": "en"
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCNA7GJ3OpJu0FTl4QmkC6tg",
@@ -1109,7 +1109,9 @@
     "drawing",
     "art"
    ],
-   "lang": "ru"
+   "lang": "ru",
+   "kind": "cartoon",
+   "pri": 0
   },
   {
    "id": "UCxky9inTuSIvjl648YqWPnA",
@@ -1123,7 +1125,9 @@
     "science",
     "early learning"
    ],
-   "lang": "ru"
+   "lang": "ru",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCuVMUGQHZIkFrOsNNrfRdpQ",
@@ -1135,7 +1139,9 @@
    "topics": [
     "stories"
    ],
-   "lang": "ru"
+   "lang": "ru",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCjAmQ-4NL3UZX0W_nmjn4_w",
@@ -1149,7 +1155,9 @@
     "science",
     "experiments"
    ],
-   "lang": "ru"
+   "lang": "ru",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCyM1YiNg3vS9k4szXA6Ak8Q",
@@ -1163,7 +1171,9 @@
     "songs",
     "early learning"
    ],
-   "lang": "ka"
+   "lang": "ka",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCzfJq5h9BOAD-lekQN0vEhQ",
@@ -1177,7 +1187,9 @@
     "stories",
     "fables"
    ],
-   "lang": "ka"
+   "lang": "ka",
+   "kind": "learn",
+   "pri": 0
   },
   {
    "id": "UCKd23fgabC0YKW9xhK0ndMg",
@@ -1191,8 +1203,517 @@
     "songs",
     "early learning"
    ],
-   "lang": "ka"
+   "lang": "ka",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCexc-emEni9lvU5jbTqLEkw",
+   "handle": "@MountainOfGems",
+   "name": "Гора самоцветов",
+   "bands": [
+    "3-5",
+    "6-8"
+   ],
+   "topics": [
+    "cartoons",
+    "folk tales"
+   ],
+   "lang": "ru",
+   "kind": "cartoon",
+   "pri": 0
+  },
+  {
+   "id": "UCdSaNPMpj-Vi_SF6_MAFpSw",
+   "handle": "@3-kota",
+   "name": "Три Кота",
+   "bands": [
+    "3-5",
+    "6-8"
+   ],
+   "topics": [
+    "cartoons"
+   ],
+   "lang": "ru",
+   "kind": "cartoon",
+   "pri": 0
+  },
+  {
+   "id": "UCTyT2qgNMTKZ_Pmtg8nsMYA",
+   "handle": "@leoandtig",
+   "name": "Leo and Tig",
+   "bands": [
+    "3-5",
+    "6-8"
+   ],
+   "topics": [
+    "cartoons",
+    "nature"
+   ],
+   "lang": "en",
+   "kind": "cartoon",
+   "pri": 0
+  },
+  {
+   "id": "UCstNioB2LjSqABXd1b4EWvw",
+   "handle": "@TimmyandFriendsOfficial",
+   "name": "Timmy & Friends",
+   "bands": [
+    "3-5",
+    "6-8"
+   ],
+   "topics": [
+    "cartoons"
+   ],
+   "lang": "none",
+   "kind": "cartoon",
+   "pri": 0
+  },
+  {
+   "id": "UC9NHEFHwcNQmMiUyK9wMZBA",
+   "handle": "@ancientfaith4kids",
+   "name": "Ancient Faith Kids",
+   "bands": [
+    "3-5",
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "tradition",
+    "stories"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UCR_tqEtX4nfY_wqib2qmwlQ",
+   "handle": "@obitel_deti",
+   "name": "Детский канал Свято-Елисаветинского монастыря",
+   "bands": [
+    "3-5",
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "tradition",
+    "stories"
+   ],
+   "lang": "ru",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UCDR3wK5N2mihwmRxT3SYCSQ",
+   "handle": "@TrisagionFilmsforchildre-ou6dj",
+   "name": "Trisagion Films for Children",
+   "bands": [
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "tradition",
+    "stories"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UC4G8unDWIOC5GUMZedPjl7g",
+   "handle": "@KidsOrthodoxy101",
+   "name": "Kids Orthodoxy 101",
+   "bands": [
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "tradition"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UCuJkOr3hIxWuMeyl4G4SQ1g",
+   "handle": "@Trisagionfilms",
+   "name": "Trisagion Films",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "tradition",
+    "history"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UC10klh4B3aSae9LeGdeEjBQ",
+   "handle": "@valaam_monastery",
+   "name": "Valaam monastery",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "tradition",
+    "music",
+    "nature"
+   ],
+   "lang": "ru",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UCVb1R12ix7LfQEZu5lVW3oQ",
+   "handle": "@TVertsulovneba",
+   "name": "ერთსულოვნება",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "tradition"
+   ],
+   "lang": "ka",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UC_u5PRMaUn8EBEfOZsOZ9Nw",
+   "handle": "@OCAorg",
+   "name": "Orthodox Church in America",
+   "bands": [
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "tradition"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UC5PuZogASDicF0C0cmavfpw",
+   "handle": "@StElisabethConventOfficial",
+   "name": "St Elisabeth Convent",
+   "bands": [
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "tradition",
+    "making"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UCOA_vxLRZ3-PWpFBdHR-AyA",
+   "handle": "@AncientFaithMinistries",
+   "name": "Ancient Faith Ministries",
+   "bands": [
+    "16-17"
+   ],
+   "topics": [
+    "tradition"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 2
+  },
+  {
+   "id": "UCclWIdXGuMg6kU1XwlgkepA",
+   "handle": "@coptickidsworld",
+   "name": "Coptic Kids World",
+   "bands": [
+    "3-5",
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "tradition",
+    "stories"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 1
+  },
+  {
+   "id": "UCVoYPk8rZ4oGZ9Bg3lbhLVg",
+   "handle": "@goodtreekids",
+   "name": "Good Tree Kids",
+   "bands": [
+    "3-5",
+    "6-8"
+   ],
+   "topics": [
+    "tradition",
+    "songs"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 1
+  },
+  {
+   "id": "UCvtjZKdQZVoozaqKNRqLr1g",
+   "handle": "@BishopFrankTeachesTheFaith",
+   "name": "Bishop Frank Teaches the Faith",
+   "bands": [
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "tradition"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 1
+  },
+  {
+   "id": "UCDtSTxvY4Fz40gPMkaroz1Q",
+   "handle": "@holyheroes",
+   "name": "Holy Heroes",
+   "bands": [
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "tradition",
+    "stories"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 1
+  },
+  {
+   "id": "UCVfwlh9XpX2Y_tQfjeln9QA",
+   "handle": "@bibleproject",
+   "name": "BibleProject",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "tradition",
+    "reading"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 1
+  },
+  {
+   "id": "UC4zReXQQfQstFY7Ijg8Gc_g",
+   "handle": "@Bas",
+   "name": "Basílica de la Sagrada Família",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "architecture",
+    "beauty"
+   ],
+   "lang": "none",
+   "kind": "learn",
+   "pri": 1
+  },
+  {
+   "id": "UCB1J6siDdmhwah7q0O2WJBg",
+   "handle": "@CharlesDowding1nodig",
+   "name": "Charles Dowding",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "nature",
+    "gardening"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCc3EpWncNq5QL0QhwUNQb7w",
+   "handle": "@Paul.Sellers",
+   "name": "Paul Sellers",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "making",
+    "woodwork"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UC2QSX1z7lvF3bWXv6sK0UXw",
+   "handle": "@ProfessorPincushion",
+   "name": "Professor Pincushion",
+   "bands": [
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "making",
+    "sewing"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCAL3JXZSzSm8AlZyD3nQdBA",
+   "handle": "@primitivetechnology9550",
+   "name": "Primitive Technology",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "making",
+    "nature"
+   ],
+   "lang": "none",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCpkQ7Ypafkcupxerl5ovxCw",
+   "handle": "@gingermason",
+   "name": "The Ginger Mason",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "making",
+    "architecture"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UC2bkHVIDjXS7sgrgjFtzOXQ",
+   "handle": "@engineerguyvideo",
+   "name": "engineerguy",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "how things work",
+    "engineering"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCnDwBy4SC_EuSUaM_5YWt1A",
+   "handle": "@LightLeadedDesigns",
+   "name": "Light Leaded Designs",
+   "bands": [
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "making",
+    "art"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCX4ppwcUldlxpuiRGoT1INQ",
+   "handle": "@the_aesthetic_city",
+   "name": "The Aesthetic City",
+   "bands": [
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "architecture",
+    "beauty"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCP-xcpXo3QTrzJdgVibpQyw",
+   "handle": "@ClassicistORG",
+   "name": "ClassicistORG",
+   "bands": [
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "architecture",
+    "beauty"
+   ],
+   "lang": "en",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UC7ucvC0OrD2BQUmEec5NJeg",
+   "handle": "@TrioMandili",
+   "name": "Trio Mandili",
+   "bands": [
+    "3-5",
+    "6-8",
+    "9-12",
+    "13-15",
+    "16-17"
+   ],
+   "topics": [
+    "music",
+    "folk songs"
+   ],
+   "lang": "ka",
+   "kind": "learn",
+   "pri": 0
+  },
+  {
+   "id": "UCq-ux75gZW73MnEJUsMzwzA",
+   "handle": "@ProstoRisyem",
+   "name": "Просто рисуем",
+   "bands": [
+    "3-5",
+    "6-8",
+    "9-12"
+   ],
+   "topics": [
+    "drawing",
+    "art"
+   ],
+   "lang": "ru",
+   "kind": "learn",
+   "pri": 0
   }
  ],
- "note": "Curated channels (P2-161; P2-175: reviewed, see worklog P2-175/channel-vetting.md). P2-294: independent creators and learning channels, picked with tools/score-channels.mjs (rule score, long-form, a presenter children can look up to); every id checked against its channel page. bands: age bands; lang: the channel language."
+ "note": "Curated channels (P2-161; P2-175: reviewed, see worklog P2-175/channel-vetting.md). P2-294: independent creators and learning channels, picked with tools/score-channels.mjs (rule score, long-form, a presenter children can look up to); every id checked against its channel page. bands: age bands; lang: the channel language. P2-367: every channel has a kind (cartoon or learn) and pri (2, then 1: reviewed by hand and featured first; 0: the rest); cartoons fill one suggestion in ten; every video is screened before it ships (tools/screen-videos.mjs); lang \"none\" means no spoken language."
 }

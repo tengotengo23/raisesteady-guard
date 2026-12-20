@@ -51,14 +51,20 @@ type Bedtime struct {
 
 // Settings are what the parent controls for one protected account.
 type Settings struct {
-	Band      string   `json:"band"`
-	BrowseMin int      `json:"browseMin"`
-	VideoMin  int      `json:"videoMin"`
-	Bedtime   Bedtime  `json:"bedtime"`
-	Allow     []string `json:"allow"`
-	Block     []string `json:"block"`
-	FocusMode bool     `json:"focusMode"`
-	Adblock   bool     `json:"adblock"`
+	Band         string   `json:"band"`
+	BrowseMin    int      `json:"browseMin"`
+	VideoMin     int      `json:"videoMin"`
+	Bedtime      Bedtime  `json:"bedtime"`
+	Allow        []string `json:"allow"`
+	Block        []string `json:"block"`
+	FocusMode    bool     `json:"focusMode"`
+	Adblock      bool     `json:"adblock"`
+	ShowPlayback bool     `json:"showPlayback,omitempty"`
+	FinishSelf   bool     `json:"finishSelf,omitempty"`
+	TutorEnabled bool     `json:"tutorEnabled,omitempty"`
+	BlockAI      bool     `json:"blockAI,omitempty"`
+	ScreenedOnly bool     `json:"screenedOnly,omitempty"`
+	BibleAllowed bool     `json:"bibleAllowed,omitempty"`
 	// FamilyDNSOff turns off the AdGuard DNS Family resolver for this account
 	// (zero value = on, so older config files keep it on).
 	FamilyDNSOff bool `json:"familyDnsOff,omitempty"`
@@ -161,6 +167,7 @@ func (e ExtIDs) FirefoxStoreURL() string {
 // Config is C:\ProgramData\RaiseSteadyGuard\config.json (ACL: SYSTEM and Administrators).
 type Config struct {
 	Version         int       `json:"version"`
+	TutorPass       string    `json:"tutorPass,omitempty"`
 	InstallID       string    `json:"installId"`
 	Port            int       `json:"port"`
 	Mode            string    `json:"mode"`

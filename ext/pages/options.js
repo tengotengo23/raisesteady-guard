@@ -1,6 +1,7 @@
 // Options: standalone setup (age, PIN, limits, bedtime, switches, lists). In managed mode only a note and the parent link.
 import { loadI18n, applyI18n, fmtMinutes } from '../ui/i18n.js';
 import { ask, getStatus, el, api } from '../ui/page.js';
+import { blogURL, refreshBlog, cachedPosts } from '../ui/blog.js';
 import { parseFeed, visibleItems, pickText, isStale, localToday, hideId, fetchFeed, RETRY } from '../ui/news.js';
 
 const $ = (id) => document.getElementById(id);
@@ -84,6 +85,7 @@ function showForm(s) {
   for (const k of ['browse', 'video']) $(`${k}None`).addEventListener('change', (e) => { $(`${k}Min`).disabled = e.target.checked; });
   $('bedNone').addEventListener('change', (e) => { $('bedStart').disabled = $('bedEnd').disabled = e.target.checked; });
   $('focusMode').checked = settings.focusMode !== false;
+  for (const key of ['blockAI', 'screenedOnly', 'bibleAllowed','finishSelf']) $(key).checked = settings[key] === true;
   $('adblock').checked = settings.adblock !== false;
   for (const k of CATS) $(`cat-${k}`).checked = settings.topics !== false && !(settings.cats && settings.cats[k] === false);
   $('allow').value = (settings.allow || []).join('\n');
@@ -110,6 +112,7 @@ async function save(e) {
     limits: { browseMin: num('browseMin', 'browseNone'), videoMin: num('videoMin', 'videoNone') },
     bedtime: $('bedNone').checked ? null : { start: $('bedStart').value, end: $('bedEnd').value },
     focusMode: $('focusMode').checked,
+    finishSelf: $('finishSelf').checked, blockAI: $('blockAI').checked, screenedOnly: $('screenedOnly').checked, bibleAllowed: $('bibleAllowed').checked,
     adblock: $('adblock').checked,
     cats: Object.fromEntries(CATS.map((k) => [k, $(`cat-${k}`).checked])),
     topics: CATS.some((k) => $(`cat-${k}`).checked),
@@ -137,7 +140,7 @@ async function save(e) {
 // News from RaiseSteady (P2-252). Standalone mode only, after unlock; read only when the parent turned it on.
 // storage.local: newsChoice 'on' | 'off' (missing = not chosen), newsHidden [ids], newsCache {fetched, text}, newsTried (last read, ms).
 async function newsGet() {
-  try { return (await api.storage.local.get(['newsChoice', 'newsHidden', 'newsCache', 'newsTried'])) || {}; } catch { return {}; }
+  try { return (await api.storage.local.get(['newsChoice', 'newsHidden', 'newsCache', 'newsTried', 'blogCache'])) || {}; } catch { return {}; }
 }
 async function newsSet(v) { try { await api.storage.local.set(v); } catch { /* the page works without it */ } }
 
@@ -152,6 +155,11 @@ async function showNews(refresh) {
   const on = s.newsChoice === 'on';
   drawNews(on, s);
   $('news').hidden = false;
+  if (on && refresh) refreshBlog(t.lang, s.blogCache, api.storage.local).then(async (updated) => {
+    if (!updated) return;
+    const fresh = await newsGet();
+    if (fresh.newsChoice === 'on') drawBlog(fresh);
+  }).catch(() => {});
   if (!on || !refresh || !isStale(s.newsCache)) return;
   // After a failed read, wait 10 minutes (as the agent does), so reopening the page does not read again and again
   const tried = Number(s.newsTried) || 0, nowMs = Date.now();
@@ -165,6 +173,9 @@ async function showNews(refresh) {
 }
 
 function drawNews(on, s) {
+  $('blogBox').hidden = !on;
+  if (on) drawBlog(s);
+  else $('blogList').replaceChildren();
   $('newsAskBox').hidden = on;
   $('newsOffRow').hidden = !on;
   const items = on ? visibleItems((s.newsCache && parseFeed(s.newsCache.text)) || [], localToday(), s.newsHidden) : [];
@@ -177,6 +188,16 @@ function drawNews(on, s) {
     return li;
   }));
   $('newsList').hidden = items.length === 0;
+}
+
+function drawBlog(s) {
+  $('blogAll').href = blogURL(t.lang);
+  const articles = visibleItems(cachedPosts(t.lang, s.blogCache), localToday(), s.newsHidden).slice(0, 3);
+  $('blogList').replaceChildren(...articles.map((it) => el('li', {},
+    el('time', { class: 'kg-small kg-muted', datetime: it.date, text: it.date }),
+    el('a', { href: it.link, target: '_blank', rel: 'noopener noreferrer', text: it.title }),
+    el('div', { class: 'kg-row' }, el('button', { type: 'button', class: 'kg-btn kg-ghost', text: t('newsHide'), onclick: () => hideNews(it.id) }))
+  )));
 }
 
 async function hideNews(id) {

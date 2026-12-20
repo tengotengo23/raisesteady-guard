@@ -99,6 +99,26 @@ try {
   };
   const reasonOf = (u) => (String(u).startsWith(`${ORIGIN}/pages/blocked.html?`) ? new URLSearchParams(String(u).split('?')[1]).get('reason') : null);
 
+  // Family controls must work in a real MV3 background worker, including after a mode change.
+  {
+    const configure = settings => hook({ type:'kg:core:test', op:'set-settings',
+      settings:{ageBand:'13-15', bedtime:null, ...settings} });
+    const family = await configure({blockAI:true,screenedOnly:true,bibleAllowed:true,focusMode:false,allow:['chatgpt.com']});
+    check('teen screening keeps focus enabled', family.cfg.focusMode && family.cfg.band.youtubeMode === 'curated');
+    const state = await hook({type:'kg:core:status'});
+    check('older child with Bible option gets a Bible activity', state.bibleAllowed);
+    for (const [url,why] of [['https://chatgpt.com/', 'ai'], ['https://www.youtube.com/embed/aaaaaaaaaaa','curated']]) {
+      const {p,final} = await visit(url);
+      check('family restriction '+why+' applies to '+url, reasonOf(final) === why, final);
+      await p.close();
+    }
+    await configure({ageBand:'6-8',bibleAllowed:true});
+    check('younger child has no Bible shelf', !(await hook({type:'kg:core:status'})).bibleAllowed);
+    await configure({ageBand:'9-12'});
+    const rules = await (await swTarget.worker()).evaluate(()=>chrome.declarativeNetRequest.getDynamicRules());
+    check('disabling AI and extra screening removes their rules', !rules.some(r=>[13,14,15,16].includes(r.id)));
+  }
+
   // 1. A listed adult domain
   const adult = JSON.parse(readFileSync(join(EXT, 'rules', 'adult.json'), 'utf8')).find((r) => r.action.type === 'redirect');
   const adultHost = adult && adult.condition.requestDomains && adult.condition.requestDomains[Math.floor(adult.condition.requestDomains.length / 2)];

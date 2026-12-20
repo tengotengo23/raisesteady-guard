@@ -50,8 +50,23 @@ thead th { font-size: var(--kg-size-s); color: var(--kg-text-2); }
 .state.active { color: var(--kg-ok); font-weight: 600; }
 .state.set, .state.waiting { color: var(--kg-text-2); font-weight: 600; }
 .state.closed { color: var(--kg-warn); font-weight: 600; }
+.browser-detail { flex-basis: 100%; }
+.browser-warning .state { color: var(--kg-text-2); }
+.browser-warning .browser-detail { color: var(--kg-warn); font-weight: 600; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .reqs li { align-items: center; }
+.blog-head { display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.blog-head h3 { margin: 0; }
+.card a:not(.btn) { color: var(--kg-accent); }
+.blog-list { margin-bottom: 16px; }
+.blog-list li .stack { flex: 1 1 16rem; min-width:0; gap:4px; }
+.blog-list a, .blog-head a { color: var(--kg-accent); font-weight: 600; text-underline-offset: 3px; }
+.blog-list .hint { margin: 0; font-variant-numeric: tabular-nums; }
+.tutor-box dl { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); }
+.tutor-box dl div { padding: 12px; background: var(--kg-soft); border-radius: var(--kg-radius-s); }
+.tutor-box dd { margin: 4px 0 0; font-weight: 750; font-size: 1.2rem; }
+.tutor-box code, .tutor-box button { overflow-wrap:anywhere; }
+.learning-settings .hint { margin: 0 0 10px; }
 .apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--kg-gap); }
 .app label { font-weight: 600; }
 td a, th a { color: var(--kg-text); }
@@ -74,3 +89,10 @@ th a[aria-current="date"] { font-weight: 700; text-decoration-thickness: 3px; }
 input.kg-pin { -webkit-text-security: disc; letter-spacing: 0.15em; }
 /* P2-271: a save of the limits lands on Apply now; keep the times above it in view too. */
 #limits-apply { scroll-margin-top: 6rem; }
+
+.overview dl { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%, 7rem),1fr)); }
+.overview dl div { background:var(--kg-bg); border-radius:var(--kg-radius-s); padding:10px; }
+.overview dd { margin:0; font-size:var(--kg-size-l); font-weight:bold; }
+.overview summary { cursor:pointer; font-weight:bold; min-height:var(--kg-tap); }
+.overview .row { column-gap:16px; }
+.overview a { display:inline-flex; align-items:center; min-height:var(--kg-tap); color:var(--kg-text); text-underline-offset:3px; }

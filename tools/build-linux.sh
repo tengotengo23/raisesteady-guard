@@ -30,7 +30,7 @@ done
 for l in en ka ru; do cp "$ROOT/installer/terms-$l.txt" "$DATA/terms-$l.txt"; done
 cp "$ROOT/ext/ui/tokens.css" "$WEB/tokens.css"
 
-VERSION="${KG_VERSION:-0.5.0}"   # package version: digits and dots only
+VERSION="${KG_VERSION:-0.7.1}"   # package version: digits and dots only
 PV="$VERSION"                     # program version: with the commit
 if git -C "$ROOT" rev-parse --short HEAD >/dev/null 2>&1; then
   PV="$VERSION+$(git -C "$ROOT" rev-parse --short HEAD)"
@@ -46,7 +46,7 @@ if [ "$RUN_TESTS" = 1 ]; then
   go test -count=1 ./...
 fi
 for arch in amd64 arm64; do
-  GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$PV" \
+  GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X raisesteady-guard/agent/internal/api.TutorKey=${KG_TUTOR_KEY:-off} -X raisesteady-guard/agent/internal/api.TutorAccountURL=${KG_TUTOR_ACCOUNT:-} -X main.version=$PV" \
     -o "$OUT/raisesteady-guard-linux-$arch" .
 done
 echo "built $OUT/raisesteady-guard-linux-{amd64,arm64} ($PV)"

@@ -112,13 +112,14 @@ func (s *Store) Detail(sid, day string) DayDetail {
 
 // ---- requests from the child (P2-160, F6) ----
 
-// Request is one open request: a site to allow, or more time.
+// Request is one open request for a site, one video or more time.
 type Request struct {
-	ID     string    `json:"id"`
-	Kind   string    `json:"kind"` // "site" or "time"
-	Domain string    `json:"domain,omitempty"`
-	Note   string    `json:"note,omitempty"`
-	At     time.Time `json:"at"`
+	ID      string    `json:"id"`
+	Kind    string    `json:"kind"` // "site", "video" or "time"
+	Domain  string    `json:"domain,omitempty"`
+	VideoID string    `json:"videoId,omitempty"` // only the public ID, never the watch URL
+	Note    string    `json:"note,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 // CleanNote trims a note, drops control characters and cuts it to MaxNoteLen characters.
@@ -164,6 +165,15 @@ func (s *Store) pruneRequests() {
 // not added twice (its time and note are refreshed; dup is true). Only the
 // newest MaxRequests are kept.
 func (s *Store) AddRequest(sid, kind, domain, note string) (dup bool) {
+	return s.addRequest(sid, kind, domain, "", note)
+}
+
+// AddVideoRequest records the exact video chosen on the block page.
+func (s *Store) AddVideoRequest(sid, videoID, note string) bool {
+	return s.addRequest(sid, "video", "", videoID, note)
+}
+
+func (s *Store) addRequest(sid, kind, domain, videoID, note string) (dup bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.data.Requests == nil {
@@ -173,7 +183,7 @@ func (s *Store) AddRequest(sid, kind, domain, note string) (dup bool) {
 	now := s.Now()
 	note = CleanNote(note)
 	l := s.data.Requests[sid]
-	if n := len(l); n > 0 && l[n-1].Kind == kind && l[n-1].Domain == domain {
+	if n := len(l); n > 0 && l[n-1].Kind == kind && l[n-1].Domain == domain && l[n-1].VideoID == videoID {
 		l[n-1].At = now
 		if note != "" {
 			l[n-1].Note = note
@@ -181,7 +191,7 @@ func (s *Store) AddRequest(sid, kind, domain, note string) (dup bool) {
 		s.dirty = true
 		return true
 	}
-	l = append(l, Request{ID: core.RandomHex(8), Kind: kind, Domain: domain, Note: note, At: now})
+	l = append(l, Request{ID: core.RandomHex(8), Kind: kind, Domain: domain, VideoID: videoID, Note: note, At: now})
 	if len(l) > MaxRequests {
 		l = l[len(l)-MaxRequests:]
 	}

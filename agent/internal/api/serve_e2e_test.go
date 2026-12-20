@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"raisesteady-guard/agent/internal/core"
+	"raisesteady-guard/agent/internal/store"
 )
 
 // TestServeForE2E serves the extension API and the parent page for the managed-mode browser test
@@ -25,8 +26,13 @@ func TestServeForE2E(t *testing.T) {
 	if p, err := strconv.Atoi(os.Getenv("KG_E2E_PORT")); err == nil && p > 1024 {
 		port = p
 	}
+	TutorKey = "preview"
 	r := newRig(t)
 	shift := (int(time.Wednesday) - int(time.Now().Weekday()) + 7) % 7
+	windDown := os.Getenv("KG_E2E_FINISH") == "1"
+	if windDown {
+		shift = 0
+	}
 	r.s.Now = func() time.Time { return time.Now().AddDate(0, 0, shift) }
 	r.s.Store.Now = r.s.Now
 	r.s.Lock.Now = r.s.Now
@@ -39,6 +45,12 @@ func TestServeForE2E(t *testing.T) {
 		s.Bedtime.Start, s.Bedtime.End = hm(now.Add(6*time.Hour)), hm(now.Add(7*time.Hour))
 		s.Block = []string{"blocked.kgtest.example"}
 	})
+	if windDown {
+		r.setSettings(0, func(s *core.Settings) { s.BrowseMin = 5 })
+		for i := 0; i < 5; i++ {
+			r.s.Store.AddUsage(kidA, store.Usage{Browser: fmt.Sprint(i), BrowseSec: 60})
+		}
+	}
 	r.cfg.Port = port
 	r.s.Port = port
 	srv := &http.Server{Addr: "127.0.0.1:" + strconv.Itoa(port)}

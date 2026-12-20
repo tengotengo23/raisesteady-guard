@@ -1,0 +1,28 @@
+name: Family idea
+description: Suggest a small improvement for families or educators
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: This issue is public. Use fictional examples. Omit child details, history, screenshots, recordings and credentials. Send sensitive concerns privately to info@raisesteady.com.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: How would you know it worked?
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where would this help?
+      options:
+        - Windows
+        - Linux
+        - Browser extension
+        - Parent page
+        - Learning library
+        - Accessibility or translation

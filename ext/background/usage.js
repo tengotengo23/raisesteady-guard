@@ -123,8 +123,8 @@ export function limitStatus(used, { browseMin, videoMin, extraMin = 0 }) {
 export function dueNotices(u, st, { breakEveryMin, minutesToBed = Infinity }) {
   const out = [];
   const once = (key) => { if (!u.warned[key]) { u.warned[key] = true; out.push(key); } };
-  if (st.browseLeftSec > 0 && st.browseLeftSec <= WARN_SEC) once('browse5');
-  if (st.videoLeftSec > 0 && st.videoLeftSec <= WARN_SEC && st.browseLeftSec > WARN_SEC) once('video5');
+  if (!st.finish?.until && st.browseLeftSec > 0 && st.browseLeftSec <= WARN_SEC) once('browse5');
+  if (!st.finish?.until && st.videoLeftSec > 0 && st.videoLeftSec <= WARN_SEC && st.browseLeftSec > WARN_SEC) once('video5');
   if (minutesToBed > 0 && minutesToBed <= 5) once('bed5');
   if (breakEveryMin > 0 && u.contSec >= breakEveryMin * 60) { u.contSec = 0; out.push('break'); }
   return out;

@@ -23,7 +23,7 @@ import (
 	"raisesteady-guard/agent/internal/core"
 )
 
-// feedURL is the only address read. It is not exported and not configurable;
+// feedURL is the announcement address. It is not exported and not configurable;
 // tests in this module change it to a local test server.
 var feedURL = "https://raisesteady.com/guard/news.json"
 
@@ -237,6 +237,7 @@ type Reader struct {
 	client *http.Client
 
 	mu       sync.Mutex
+	blog     map[string]*blogCache
 	loaded   bool
 	items    []Item
 	fetched  time.Time

@@ -54,7 +54,7 @@ mkdirSync(certDir, { recursive: true });
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=kgtest', '-keyout', join(certDir, 'k.pem'), '-out', join(certDir, 'c.pem')], { stdio: 'ignore' });
 const tls = createHttpsServer({ key: readFileSync(join(certDir, 'k.pem')), cert: readFileSync(join(certDir, 'c.pem')) }, (req, res) => server.emit('request', req, res));
 await new Promise((r) => tls.listen(0, '127.0.0.1', r));
-const HTTPS_HOSTS = ['www.google.com', 'www.khanacademy.org', 'duckduckgo.com'];
+const HTTPS_HOSTS = ['www.google.com', 'www.khanacademy.org', 'duckduckgo.com', 'www.youtube.com', 'i.ytimg.com'];
 const HTTP_HOSTS = ['plain.kgtest.example', 'blocked.kgtest.example', 'other.kgtest.example'];
 
 const profile = join(tmpdir(), `kg-e2e-c-${process.pid}`);
@@ -120,6 +120,46 @@ try {
   const r0 = await hook({ type: 'kg:core:test', op: 'set-managed', managed: { agentToken: TOKEN, agentPort: AGENT_PORT } });
   const r1 = await sync();
   check('managed mode: the extension reaches the agent', r1 && r1.agentOnline === true && r0 && r0.cfg && r0.cfg.standalone === false, JSON.stringify({ online: r1 && r1.agentOnline, standalone: r0 && r0.cfg && r0.cfg.standalone }));
+
+  // An authenticated desktop parent opts in. The installed extension uses
+  // real localhost requests. The free account resumes after disabling it.
+  {
+    await parentPage();
+    check('tutor defaults off', !(await agentState()).tutor);
+    await submit('form[action="/parent/tutor"] button[value="enable"]');
+    check('PIN parent can enable the preview', (await agentState()).tutor === true);
+    await sync();
+    const p = await visit(ORIGIN+'/pages/newtab.html','tutor',500);
+    p.setDefaultTimeout(6500);
+    await p.click('[data-activity="math"]');
+    await p.waitForSelector('#coach:not([hidden])');
+    await p.click('#myTask summary');
+    for (const [id,n] of [['factor',3],['addend',5],['total',20]]) await p.type('#'+id,String(n));
+    await p.click('#taskForm button');
+    await p.waitForFunction(()=>document.getElementById('mathQuestion').textContent==='3 × ? + 5 = 20');
+    async function answer(n) {
+      await p.$eval('#mathAnswer',(input,n)=>{input.value=n},String(n));
+      await p.click('#mathForm button[type=submit]');
+    }
+    await answer(25);
+    check('adding instead of subtracting gets a targeted prompt',
+      await p.$eval('#mathFeedback',e=>e.textContent.includes('undoes adding')&&!e.textContent.includes('15')));
+    await answer(15);
+    await answer(5);
+    await p.click('#mathNext');
+    check('transfer question changes the problem and has no hint', await p.$eval('#mathQuestion',e=>!e.textContent.startsWith('3 ×')) && await p.$eval('#mathHint',e=>e.hidden));
+    await answer(0);
+    await p.click('#mathSupport');
+    await p.waitForFunction(()=>document.getElementById('coachPhase').textContent==='Take it step by step');
+    check('missed transfer increases support on a different question',await p.$eval('#mathQuestion',e=>e.textContent!=='3 × ? + 5 = 20'));
+    await p.close();
+    await parentPage();
+    const report=await parent.$eval('.tutor-box',e=>e.innerText);
+    check('local report counts hinted practice and a missed first try', report.includes('1 / 1') && report.includes('0 / 1') && !report.includes('3 ×'));
+    await submit('form[action="/parent/tutor"] button[value="disable"]');
+    await sync();
+    check('disabling the tutor clears its report', !(await agentState()).tutor && !(await parent.$('.tutor-box dl')));
+  }
 
   // 1. Popup: the honest line about searches.
   {
@@ -273,6 +313,84 @@ try {
     const q = await visit('http://plain.kgtest.example/', 'after pause');
     check('after the pause sites open again', reasonOf(q.url()) === null, q.url());
     await q.close();
+  }
+
+  // One video outside the catalogue, using the fixture server only. No real
+  // YouTube page is contacted and no synthetic title grants a whole channel.
+  {
+    await parentPage();
+    const playback = 'input[name="showPlayback"]';
+    check('playback is off by default', !(await parent.$eval(playback,e=>e.checked)));
+    await parent.click(playback);
+    const screenedOnly = 'input[name="screenedOnly"]';
+    if (!(await parent.$eval(screenedOnly, (e) => e.checked))) await parent.click(screenedOnly);
+    await submit('form[action="/parent/save"] button[type=submit]');
+    await sync();
+    const popup = await visit(ORIGIN+'/pages/popup.html','child notice');
+    check('the child sees the playback notice',await popup.$eval('#honestPlayback',e=>!e.hidden && !!e.textContent));
+    await popup.close();
+    const one = 'A0bc-def_G1', other = 'A0bc-def_G2';
+    const watchURL = 'https://www.youtube.com/watch?v=';
+    const rejected = JSON.parse(readFileSync(join(EXT, 'data', 'videos.json'), 'utf8')).screened.drop[0];
+    if (rejected) {
+      const denied = await visit(watchURL + rejected, 'rejected fixture');
+      check('a video that failed screening offers no exception', reasonOf(denied.url()) === 'curated'
+        && !new URL(denied.url()).searchParams.has('video') && await denied.$eval('#ask', (e) => e.hidden));
+      await denied.close();
+    }
+    const p = await visit(watchURL + one + '&list=private-test', 'one video');
+    check('curated video offers an exact request', reasonOf(p.url()) === 'curated' && (await p.$eval('#req', (e) => !e.hidden)), p.url());
+    await p.click('#reqBtn');
+    await p.waitForSelector('#reqMsg:not([hidden])', { timeout: 5000 });
+    await parent.bringToFront();
+    const text = await parentPage();
+    check('only the public ID goes to the parent', text.includes('youtu.be/' + one) && !text.includes('private-test') && !await parent.$('button[value="allow"]'));
+    await submit('form[action="/parent/request"] button[value="video15"]');
+    const st = await agentState();
+    check('video permission lasts at most 15 min and never allows the site', st.videoPass?.videoId === one && st.videoPass.remainingMs > 0 && st.videoPass.remainingMs <= 900000 && !st.allow.includes('youtube.com'));
+    await p.bringToFront();
+    await p.waitForFunction((url) => location.href === url && document.documentElement.classList.contains('kg-watch') && !document.documentElement.classList.contains('kg-hold'), { timeout: 20000 }, watchURL + one);
+    await sleep(500);
+    check('approved video opens alone without the playlist', p.url() === watchURL + one, p.url());
+    const played = async () => parent.$$eval('.overview details a',links=>links.map(link=>link.href));
+    await sync();
+    await parentPage();
+    check('an open watch page by itself is absent from playback',!(await played()).length);
+    await p.bringToFront();
+    await p.evaluate(async ()=>{
+      const holder = document.createElement('div'), video = document.createElement('video');
+      holder.id = 'movie_player';
+      video.className = 'html5-main-video';
+      video.muted = true;
+      document.body.append(holder);
+      holder.append(video);
+      const canvas = document.createElement('canvas');
+      const ctx = canvas.getContext('2d');
+      setInterval(()=>{ctx.fillRect(0,0,10,10);},100);
+      video.srcObject = canvas.captureStream(10);
+      await video.play();
+    });
+    await p.waitForFunction(()=>document.querySelector('video')?.currentTime >= 17, {timeout:30000});
+    await parent.bringToFront();
+    await parentPage();
+    const observed = await played();
+    check('playing a visible video reports only its exact ID',observed.length===1 && observed[0]===watchURL+one,JSON.stringify(observed));
+    const q = await visit(watchURL + other, 'other video');
+    check('a different video remains closed', reasonOf(q.url()) === 'curated' && new URL(q.url()).searchParams.get('video') === other, q.url());
+    await q.close();
+    await parent.bringToFront();
+    await submit('form[action="/parent/request"] button[value="revoke-video"]');
+    check('parent can end permission', !(await agentState()).videoPass);
+    await p.bringToFront();
+    await p.waitForFunction((prefix) => location.href.startsWith(prefix), { timeout: 26000 }, ORIGIN + '/pages/blocked.html?reason=curated');
+    check('an already open watch page closes after revocation', reasonOf(p.url()) === 'curated', p.url());
+    await parent.bringToFront();
+    await parentPage();
+    await parent.click(playback);
+    await submit('form[action="/parent/save"] button[type=submit]');
+    await sync();
+    check('turning playback off removes its panel', !await parent.$('.overview details') && !(await agentState()).showPlayback);
+    await p.close();
   }
 
   // 6. Homework time: the parent sets a window around now (a Wednesday on the agent clock).

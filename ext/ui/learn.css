@@ -1,0 +1,67 @@
+/* A finite shelf. The practice activities stay inside this tab. */
+#learnCards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.learn-card {
+  flex: 1 1 calc(25% - 10px);
+  min-width:min(100%, 12rem);
+  display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+  padding: 14px; border: 1px solid var(--kg-line); border-radius: var(--kg-radius);
+  background: var(--kg-surface); color: var(--kg-text); cursor: pointer;
+  font: inherit; line-height: 1.3; text-decoration: none; text-align: start; overflow-wrap: anywhere;
+}
+.learn-card:hover { border-color: var(--kg-accent); box-shadow: var(--kg-shadow); }
+.learn-card svg {
+  width: 40px; height: 40px; padding: 8px; border-radius: var(--kg-radius-s);
+  background: var(--kg-mint-light); stroke: var(--kg-navy); stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+.learn-card[data-activity="math"] svg, .learn-card[data-activity="quiz"] svg { background: var(--kg-lavender); }
+.learn-card[data-activity="story"] svg, .learn-card[data-activity="bible"] svg { background: var(--kg-yellow); }
+.learn-card span, .learn-card small { font-size: var(--kg-size-s); color: var(--kg-text-2); }
+.learn-card small { margin-top: auto; }
+#lesson {
+  width: min(36rem, 100% - 24px); max-width: none; max-height: calc(100% - 24px);
+  background: var(--kg-surface); color: var(--kg-text); overflow-wrap: anywhere;
+  border: 1px solid var(--kg-line); border-radius: var(--kg-radius);
+  box-shadow: var(--kg-shadow); padding: clamp(14px, 4vw, 26px);
+}
+#lesson::backdrop { background: color-mix(in srgb, var(--kg-ink) 58%, transparent); }
+#lesson form[method="dialog"] { display: flex; justify-content: end; margin-top: var(--kg-gap); }
+#lesson [role="status"]:empty { display: none; }
+#leverDiagram { display: block; width: 100%; margin-bottom: 12px; background: var(--kg-bg); border-radius: var(--kg-radius-s); }
+#leverBeam { transform-origin: 180px 87px; }
+#leverBeam.left { transform: rotate(-12deg); }
+#leverBeam.right { transform: rotate(12deg); }
+@media (prefers-reduced-motion: no-preference) {
+  #leverBeam.left, #leverBeam.right { transition: transform 380ms ease-in; }
+}
+#leverDistance { display: block; width: 100%; min-height: var(--kg-tap); accent-color: var(--kg-accent); margin: 0 0 8px; }
+#lever legend { margin-bottom: 8px; }
+#lever summary { cursor: pointer; color: var(--kg-accent); font-weight: 650; padding: 10px 0; min-height: var(--kg-tap); }
+#coach { border-inline-start: 4px solid var(--kg-accent); padding-inline-start: 12px; margin-bottom: 12px; }
+#coach strong { color:var(--kg-accent); }
+#coachPhase { margin-inline-start: 10px; font-weight: 650; }
+#coach p { margin: 4px 0 0; font-size: var(--kg-size-s); }
+#coachPicture { text-align: center; color: var(--kg-accent); margin-block: 10px; font-size: 1.12rem; font-weight: 700; }
+#mathQuestion {
+  font-size: clamp(1.2rem, 5vw, 2rem); text-align: center; font-weight: 650; font-variant-numeric: tabular-nums;
+  padding: var(--kg-gap); border-radius: var(--kg-radius-s); background: var(--kg-soft); margin-bottom: var(--kg-gap);
+}
+#mathForm .kg-row { margin-top: 6px; }
+#mathAnswer { flex: 1 1 5em; min-width: 0; }
+#mathFeedback { margin-top: var(--kg-gap); font-weight: 550; }
+@media (max-width: 24rem) {
+  .learn-card { display: grid; grid-template-columns: 40px 1fr; gap: 4px 12px; }
+  .learn-card svg { grid-row: 1 / span 3; align-self: center; }
+}
+#bookPlayer, #bookFile, #bookPin { width:100%; min-width:0; max-width:100%; margin-block:10px; }
+#bookName { font-weight:650; overflow-wrap:anywhere; }
+#bookAdmin summary { cursor:pointer; padding:10px 0; font-weight:650; }
+#bookAdmin p { margin-block:8px; }
+#myTask summary { cursor:pointer; min-height:var(--kg-tap); font-weight:650; }
+.task-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7em),1fr)); gap:10px; margin-block:12px; }
+.task-fields label { display:grid; align-content:end; overflow-wrap:anywhere; }
+.task-fields input { min-width:0; max-width:100%; }

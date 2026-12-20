@@ -61,7 +61,9 @@ export function createAgent({ api, getConfig, fetchImpl = (...a) => fetch(...a) 
     async state() { const r = await call('GET', '/v1/state'); return r && r.ok ? r.data : null; },
     /** Reports usage; returns the agent state, or null when offline. */
     async usage(report) {
-      const r = await call('POST', '/v1/usage', { browser: browserName(), ...report });
+      // Read the installed manifest, not the site or the desktop package version.
+      const extensionVersion = api.runtime.getManifest().version;
+      const r = await call('POST', '/v1/usage', { ...report, browser: browserName(), extensionVersion });
       if (r && r.ok) { flush().catch(() => {}); return r.data; }
       return null;
     },
@@ -70,6 +72,11 @@ export function createAgent({ api, getConfig, fetchImpl = (...a) => fetch(...a) 
       const r = await call('POST', '/v1/pin', { pin });
       if (!r) return { ok: false, offline: true };
       return { ok: !!(r.ok && r.data && r.data.ok), locked: r.status === 429 || !!(r.data && r.data.locked) };
+    },
+    // Discard offline attempts. Never add a learning event to the browsing queue.
+    async tutor(skill, event) {
+      const r = await call('POST', '/v1/tutor', { skill, event });
+      return r?.ok ? r.data : null;
     },
     async grant(body) {
       const r = await call('POST', '/v1/grant', body);

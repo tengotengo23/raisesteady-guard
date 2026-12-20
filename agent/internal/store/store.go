@@ -46,13 +46,17 @@ const (
 
 // Day is one account's record for one local date.
 type Day struct {
-	BrowseSec      int            `json:"browseSec"`
-	VideoSec       int            `json:"videoSec"`
-	LearningSec    int            `json:"learningSec"`
-	ExtraMin       int            `json:"extraMin"`
-	Domains        map[string]int `json:"domains,omitempty"`
-	Blocked        map[string]int `json:"blocked,omitempty"`        // reason -> count
-	BlockedDomains map[string]int `json:"blockedDomains,omitempty"` // domain -> count
+	FinishStep     int                  `json:"finishStep,omitempty"`
+	FinishUntil    int64                `json:"finishUntil,omitempty"`
+	FinishByChild  bool                 `json:"finishByChild,omitempty"`
+	Tutor          map[string]*Practice `json:"tutor,omitempty"`
+	BrowseSec      int                  `json:"browseSec"`
+	VideoSec       int                  `json:"videoSec"`
+	LearningSec    int                  `json:"learningSec"`
+	ExtraMin       int                  `json:"extraMin"`
+	Domains        map[string]int       `json:"domains,omitempty"`
+	Blocked        map[string]int       `json:"blocked,omitempty"`        // reason -> count
+	BlockedDomains map[string]int       `json:"blockedDomains,omitempty"` // domain -> count
 	// 0.3.0 (P2-160)
 	Searches   map[string]int `json:"searches,omitempty"`   // search words -> count
 	GameSec    int            `json:"gameSec,omitempty"`    // PC game time
@@ -72,13 +76,13 @@ type Store struct {
 	Path  string
 	Now   func() time.Time
 	data  file
-	last  map[string]time.Time // SID|browser -> last report
+	last  map[string]Contact // SID|browser -> last report, never written to disk
 	dirty bool
 }
 
 // Open loads the store from path (missing file: empty store).
 func Open(path string, now func() time.Time) (*Store, error) {
-	s := &Store{Path: path, Now: now, last: map[string]time.Time{}}
+	s := &Store{Path: path, Now: now, last: map[string]Contact{}}
 	if s.Now == nil {
 		s.Now = time.Now
 	}
@@ -92,6 +96,8 @@ func Open(path string, now func() time.Time) (*Store, error) {
 			s.data.Accounts = map[string]map[string]*Day{}
 		}
 	}
+	// A machine can be shut down every night before a continuous 24-hour timer fires.
+	s.pruneTutor()
 	return s, nil
 }
 
@@ -118,7 +124,7 @@ func (s *Store) Today(sid string) Day {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.day(sid, s.Now())
-	return Day{BrowseSec: d.BrowseSec, VideoSec: d.VideoSec, LearningSec: d.LearningSec, ExtraMin: d.ExtraMin}
+	return Day{FinishStep: d.FinishStep, FinishUntil: d.FinishUntil, FinishByChild: d.FinishByChild, BrowseSec: d.BrowseSec, VideoSec: d.VideoSec, LearningSec: d.LearningSec, ExtraMin: d.ExtraMin}
 }
 
 func clamp(v, lo, hi int) int {
@@ -133,6 +139,8 @@ func clamp(v, lo, hi int) int {
 
 // Usage is one report from a browser.
 type Usage struct {
+	ExtensionVersion string
+
 	Browser     string
 	BrowseSec   int
 	VideoSec    int
@@ -151,12 +159,12 @@ func (s *Store) AddUsage(sid string, u Usage) {
 	key := sid + "|" + u.Browser
 	limit := FirstReportCap
 	if t, ok := s.last[key]; ok {
-		el := int(now.Sub(t).Seconds() + 0.999)
+		el := int(now.Sub(t.At).Seconds() + 0.999)
 		limit = clamp(el, 0, MaxPerCall)
 	}
-	s.last[key] = now
+	s.last[key] = Contact{At: now, ExtensionVersion: u.ExtensionVersion}
 	if len(s.last) > 1000 {
-		s.last = map[string]time.Time{key: now}
+		s.last = map[string]Contact{key: s.last[key]}
 	}
 	d := s.day(sid, now)
 	b := clamp(u.BrowseSec, 0, limit)
@@ -223,13 +231,25 @@ func CleanSearch(q string) string {
 	return q
 }
 
-// LastSeen returns when a browser's extension last reported usage for an
-// account (since the service started).
-func (s *Store) LastSeen(sid, browser string) (time.Time, bool) {
+// Contact records an extension's most recent message, not a behavioural test.
+type Contact struct {
+	At               time.Time
+	ExtensionVersion string // empty for a legacy extension
+}
+
+// LastContact returns a consistent timestamp and version for the account and
+// browser since the service started. A legacy message clears the prior version.
+func (s *Store) LastContact(sid, browser string) (Contact, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, ok := s.last[sid+"|"+browser]
 	return t, ok
+}
+
+// LastSeen returns when a browser's extension last reported usage.
+func (s *Store) LastSeen(sid, browser string) (time.Time, bool) {
+	c, ok := s.LastContact(sid, browser)
+	return c.At, ok
 }
 
 // AddExtra grants extra minutes for today and returns today's total extra.
@@ -338,6 +358,7 @@ func (s *Store) Prune(keep map[string]bool) {
 	defer s.mu.Unlock()
 	cut := DayKey(s.Now().AddDate(0, 0, -KeepDays))
 	s.pruneRequests()
+	s.pruneTutor()
 	for sid := range s.data.Requests {
 		if keep != nil && !keep[sid] {
 			delete(s.data.Requests, sid)
@@ -370,6 +391,10 @@ func (s *Store) DayCount(sid string) int {
 func (s *Store) Save() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveLocked()
+}
+
+func (s *Store) saveLocked() error {
 	if !s.dirty || s.Path == "" {
 		return nil
 	}

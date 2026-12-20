@@ -265,38 +265,6 @@
    ]
   },
   {
-   "id": "9bGpYwDus6s",
-   "title": "Ворона и Лисица, Кукушка и Петух (1953) Мультфильм Ивана Аксенчука",
-   "channel": "Классика жанра",
-   "channelId": "UC7-_uJKpRJXmsxD2B0idDqg",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "values",
-    "tricks"
-   ]
-  },
-  {
-   "id": "k22LBxywCvA",
-   "title": "Мультфильм Стрекоза и муравей 1961 Союзмультфильм СССР",
-   "channel": "Магазин Хорошие Вещи",
-   "channelId": "UCQzdqwKaRDCQiFkbyr4XMOg",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "values",
-    "habits"
-   ]
-  },
-  {
    "id": "45hiOqRcsoQ",
    "title": "Советские мультфильмы с моралью. По басням и сказкам Сергея Михалкова",
    "channel": "Советский юмор",
@@ -356,21 +324,6 @@
    "themes": [
     "values",
     "tricks"
-   ]
-  },
-  {
-   "id": "GDqdOnHJj_Y",
-   "title": "Квартет (1947) Мультфильм Александра Иванова",
-   "channel": "Классика жанра",
-   "channelId": "UC7-_uJKpRJXmsxD2B0idDqg",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "values"
    ]
   },
   {
@@ -841,21 +794,6 @@
    "title": "The Anthill: An important story about truth and honesty - Educational Stories for Children",
    "channel": "Smile and Learn - English",
    "channelId": "UCxoDMG0tvaYO5Xobvtqw5nw",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "courage"
-   ]
-  },
-  {
-   "id": "3Z-Ads5yRAs",
-   "title": "Honesty is My Superpower Read Aloud by Reading Pioneers Academy",
-   "channel": "Reading Pioneers Academy",
-   "channelId": "UC6Z9R-dZ7UPgeBCUUlnG3-w",
    "lang": "en",
    "bands": [
     "3-5",
@@ -1513,21 +1451,6 @@
    ]
   },
   {
-   "id": "6P-Y_M9q7RM",
-   "title": "Kindness is My Superpower | Read Aloud by Reading Pioneers Academy",
-   "channel": "Reading Pioneers Academy",
-   "channelId": "UC6Z9R-dZ7UPgeBCUUlnG3-w",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "kindness"
-   ]
-  },
-  {
    "id": "f2Eh0iLo7b4",
    "title": "🥰Henry and Ella's Big Jar of Kindness - Building Empathy for Kids SEL Read Aloud - Emotion in Motion",
    "channel": "Book League Storytime Adventures",
@@ -1758,21 +1681,6 @@
    ]
   },
   {
-   "id": "fRO2lf-mKHw",
-   "title": "Проказы Старухи Зимы — Зимние сказки, Константин Ушинский | Рассказы Ушинского",
-   "channel": "ДОБРОЕ ЛУКОШКО • Аудиокниги",
-   "channelId": "UCL0rTB77dslcLp8zlXWvzLg",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "kindness"
-   ]
-  },
-  {
    "id": "3Dke3efwpUI",
    "title": "ლომი და თაგვი 🦁🐀 იაკობ გოგებაშვილი, ქართული მოთხრობები პატარებისთვის. Lomi da Tagvi",
    "channel": "Dani TV",
@@ -1861,22 +1769,6 @@
    ],
    "themes": [
     "kindness"
-   ]
-  },
-  {
-   "id": "lUoKToha9qc",
-   "title": "იყო ერთი თაგუნა",
-   "channel": "lomisa lomisa",
-   "channelId": "UCuxp_oZFgLeuuBbnQXwBKdA",
-   "lang": "ka",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "kindness",
-    "tricks"
    ]
   },
   {
@@ -2239,34 +2131,6 @@
    ]
   },
   {
-   "id": "HnJ1bqXUnIM",
-   "title": "What is Critical Thinking?",
-   "channel": "Macat",
-   "channelId": "UCIdMuFFD42OKezEDsxzYqcA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
-   "id": "Bry8J78Awq0",
-   "title": "4 tips for developing critical thinking skills | Steve Pearlman, Ph.D. | TEDxCapeMay",
-   "channel": "TEDx Talks",
-   "channelId": "UCsT0YIqwnpJCM-mx7-gSA4Q",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
    "id": "rn_7aJP5BTw",
    "title": "What is critical thinking? An expert psychologist tells | Psychlopaedia",
    "channel": "Psychlopaedia.org",
@@ -2407,20 +2271,6 @@
    ]
   },
   {
-   "id": "W9CcdjEqUag",
-   "title": "Skepticism: Why critical thinking makes you smarter | Bill Nye, Derren Brown & more | Big Think",
-   "channel": "Big Think",
-   "channelId": "UCvQECJukTDE2i6aCoMnS-Vg",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
    "id": "ZLyUHbexz04",
    "title": "What is Critical Thinking? A Definition",
    "channel": "Gary Meegan",
@@ -2435,52 +2285,10 @@
    ]
   },
   {
-   "id": "AkwWcHekMdo",
-   "title": "How to Spot Fake News - FactCheck.org",
-   "channel": "FactCheck",
-   "channelId": "UCc_VNUgjPdpaQdoHRVcCRYQ",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
-   "id": "y7eCB2F89K8",
-   "title": "Five ways to spot fake news",
-   "channel": "Quartz",
-   "channelId": "UC9f78Z5hgtDt0n8JWyfBk8Q",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
    "id": "Pj4w0J6odJE",
    "title": "Fake News: How to spot it - BBC My World",
    "channel": "BBC My World",
    "channelId": "UCQPss_g3Iak_a0PmvrGvH8w",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
-   "id": "xf8mjbVRqao",
-   "title": "Helping Students Identify Fake News with the Five C's of Critical Consuming",
-   "channel": "John Spencer",
-   "channelId": "UCRmWJULBr4CIP5xUucVgOvw",
    "lang": "en",
    "bands": [
     "13-15",
@@ -2509,20 +2317,6 @@
    "title": "How to Spot Fake News | Hannah Logue | TEDxYouth@Lancaster",
    "channel": "TEDx Talks",
    "channelId": "UCsT0YIqwnpJCM-mx7-gSA4Q",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "wisdom"
-   ]
-  },
-  {
-   "id": "MtEe3NJnqQs",
-   "title": "How to Tell What's Real and What's AI-Generated on Social Media",
-   "channel": "TODAY",
-   "channelId": "UChDKyKQ59fYz3JO2fl0Z6sg",
    "lang": "en",
    "bands": [
     "13-15",
@@ -2841,21 +2635,6 @@
    ]
   },
   {
-   "id": "Tm1kOhdmDlE",
-   "title": "Learn To Be PATIENT | I Can Control Myself | SEL Videos For Kids | Importance of PATIENCE | EMoMee",
-   "channel": "EMoMee™ – Cartoons That Build Life Skills",
-   "channelId": "UCEda76y9lKB7VTT1FI0xSvg",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "habits"
-   ]
-  },
-  {
    "id": "S9Mnd12-lBs",
    "title": "Waiting Is Not Forever By Elizabeth Verdick | Kids Book Read Aloud",
    "channel": "Reading With KiKi",
@@ -2942,38 +2721,10 @@
    ]
   },
   {
-   "id": "1nBwfZZvjKo",
-   "title": "The Science of Procrastination - And How To Manage It",
-   "channel": "AsapSCIENCE",
-   "channelId": "UCC552Sd-3nyi_tk2BudLUzA",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "habits"
-   ]
-  },
-  {
    "id": "2IV3bZUk8p8",
    "title": "The Science of Procrastination (and how to stop)",
    "channel": "This.",
    "channelId": "UCujEh8EooZHJe4YDinK3PAg",
-   "lang": "en",
-   "bands": [
-    "13-15",
-    "16-17"
-   ],
-   "themes": [
-    "habits"
-   ]
-  },
-  {
-   "id": "9dPJuWx--3U",
-   "title": "7 Reasons You're a Procrastinator",
-   "channel": "Psych2Go",
-   "channelId": "UCkJEpR7JmS36tajD34Gp4VA",
    "lang": "en",
    "bands": [
     "13-15",
@@ -3655,21 +3406,6 @@
    ]
   },
   {
-   "id": "2uFsnkWrtz4",
-   "title": "📚 Kids Book Read Aloud: THE LITTLE RED HEN by Paul Galdone",
-   "channel": "StoryTime at Awnie's House",
-   "channelId": "UCbqmj1hzxuAXsjk08k-KP6w",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "work"
-   ]
-  },
-  {
    "id": "SoTBdphYS-k",
    "title": "The Goose that laid the Golden Eggs - Fairy tale - English Stories",
    "channel": "English Singsing",
@@ -3792,20 +3528,6 @@
    "title": "💸 Financial Literacy for Kids | Money Management | Twinkl USA",
    "channel": "Twinkl Teaching Resources - United States",
    "channelId": "UCc3LFn1fUFHxR5HQBUrbwJg",
-   "lang": "en",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "work"
-   ]
-  },
-  {
-   "id": "n2cSG1dcCHs",
-   "title": "Why Should I Save Money? | Save, Spend, Share | Financial Literacy For Kids | Piggy Bank | EMoMee",
-   "channel": "EMoMee™ – Cartoons That Build Life Skills",
-   "channelId": "UCEda76y9lKB7VTT1FI0xSvg",
    "lang": "en",
    "bands": [
     "6-8",
@@ -4424,21 +4146,6 @@
    ]
   },
   {
-   "id": "TrizwEkTIRc",
-   "title": "The Girl Who Makes A Million Mistakes –🏃‍♀️‍➡️ A story about growth mindset and not giving up!",
-   "channel": "Buddy Son Storytime",
-   "channelId": "UCzZiparM1drXqoWp7bhIpZw",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "resilience"
-   ]
-  },
-  {
    "id": "ggkd_uyDqz8",
    "title": "Stoicism: An In-Depth Explanation",
    "channel": "Jared Henderson",
@@ -4583,21 +4290,6 @@
    ]
   },
   {
-   "id": "EvdnPp8rKEQ",
-   "title": "Сказка о солдате (1948) Мультфильм Зинаиды Брумберг, Валентины Брумберг",
-   "channel": "Классика жанра",
-   "channelId": "UC7-_uJKpRJXmsxD2B0idDqg",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "resilience"
-   ]
-  },
-  {
    "id": "yONRPRU15rM",
    "title": "Машины сказки - Каша из топора (Серия 23)",
    "channel": "Маша и Медведь",
@@ -4647,21 +4339,6 @@
    "title": "Суп из топора",
    "channel": "MARMA Webbuild",
    "channelId": "UCgPHr8YMyO2cNgFFCqD5bOQ",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "resilience"
-   ]
-  },
-  {
-   "id": "yPxEMYe0F60",
-   "title": "\"Каша из топора\" Русская народная сказка ENG SUB Мультфильм со смыслом 🎧 Аудиокнига",
-   "channel": "Сестра Таланта",
-   "channelId": "UCqVrBEjFlxSYW5RPZCvqiJA",
    "lang": "ru",
    "bands": [
     "3-5",
@@ -5066,20 +4743,6 @@
    "title": "Tab Time: Good Manners | Educational Videos for Kids | Teaching Preschoolers About Manners",
    "channel": "Tab Time",
    "channelId": "UCj7mFI8jm6bbPhJ-o0mQMpA",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8"
-   ],
-   "themes": [
-    "relationships"
-   ]
-  },
-  {
-   "id": "WER4I37Ri20",
-   "title": "Good Manners | Best Behavior for Kids | Full Episode | Barney the Dinosaur",
-   "channel": "Barney the Dinosaur",
-   "channelId": "UCTn45orVsFOsNZHxAJcZK5g",
    "lang": "en",
    "bands": [
     "3-5",
@@ -5617,20 +5280,6 @@
    ]
   },
   {
-   "id": "lLFT-QQISVE",
-   "title": "Deny the Pressure: Saying No to Negative Peer Pressure",
-   "channel": "Fresberg Cartoon – Learning & History for Students",
-   "channelId": "UCrPY1c6VBlrTPjVBGUk-Drg",
-   "lang": "en",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "tricks"
-   ]
-  },
-  {
    "id": "z5NLfOzKbLs",
    "title": "Peer Pressure - Positive and Negative",
    "channel": "Teaching Partner",
@@ -5705,20 +5354,6 @@
    "title": "Bella Meets a Stranger (STRANGER DANGER!) | Addresses EYLF Outcomes",
    "channel": "Schooling Online Kids",
    "channelId": "UCODv09pMdPgePIZ6MxMKkUw",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8"
-   ],
-   "themes": [
-    "tricks"
-   ]
-  },
-  {
-   "id": "NTG-rR08UfA",
-   "title": "Stranger Danger",
-   "channel": "Learning with Ms. Houston",
-   "channelId": "UCBRhVWJO0jPqyPBHKgGSnpA",
    "lang": "en",
    "bands": [
     "3-5",
@@ -5950,21 +5585,6 @@
    ]
   },
   {
-   "id": "KF7APAYPVxg",
-   "title": "Сказка : «Волк и семеро козлят»",
-   "channel": "Музыкаша",
-   "channelId": "UCuWutieg7_cZFWIEKXXifuA",
-   "lang": "ru",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "tricks"
-   ]
-  },
-  {
    "id": "Z7x4q1--bYk",
    "title": "Машины сказки - Волк и семеро козлят (Серия 1)",
    "channel": "Маша и Медведь",
@@ -6167,20 +5787,6 @@
    ]
   },
   {
-   "id": "y6XunxJMcaE",
-   "title": "Keeping Kids Safe on the Internet",
-   "channel": "Ferris State University",
-   "channelId": "UCAxQZuw6gILT4ciCK949gQg",
-   "lang": "en",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "technology"
-   ]
-  },
-  {
    "id": "6EtF2C64Iyc",
    "title": "What is Digital Citizenship? | CBC Kids",
    "channel": "CBC Kids",
@@ -6199,20 +5805,6 @@
    "title": "We the Digital Citizens",
    "channel": "Common Sense Education",
    "channelId": "UCu378IVA2__mBS_AO5197FQ",
-   "lang": "en",
-   "bands": [
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "technology"
-   ]
-  },
-  {
-   "id": "GQuXmAIcdCw",
-   "title": "Digital Citizenship for Kids: A Video About Online Strangers",
-   "channel": "Bark",
-   "channelId": "UCZepYDQBoOjwXlKfkHU_9lA",
    "lang": "en",
    "bands": [
     "6-8",
@@ -6496,21 +6088,6 @@
    "title": "Hungarian Folk Tales: Stone Soup (S05E04)",
    "channel": "Hungarian Folk Tales",
    "channelId": "UC4IHjMTbstJlt5vO181UWEQ",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "purpose"
-   ]
-  },
-  {
-   "id": "TvtbNr6VPMs",
-   "title": "Stone Soup – A Heartwarming Classic Folktale for Kids! Children's Bedtime Stories - Read Aloud",
-   "channel": "Kids Bedtime Bookshelf",
-   "channelId": "UCndZeKfMCijd-tmjUN1a_FA",
    "lang": "en",
    "bands": [
     "3-5",
@@ -6863,55 +6440,10 @@
    ]
   },
   {
-   "id": "nbuVI9ek2qc",
-   "title": "Gratitude is My Superpower – 🪨 A children’s book about giving thanks and practicing positivity",
-   "channel": "Buddy Son Storytime",
-   "channelId": "UCzZiparM1drXqoWp7bhIpZw",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "gratitude"
-   ]
-  },
-  {
    "id": "2aONTQYDpsA",
    "title": "📚 My Attitude Of Gratitude | Kids Book Read Aloud 📚",
    "channel": "Snuggle Stories",
    "channelId": "UCCH5QNRl7ySeeXEfdtMUreA",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "gratitude"
-   ]
-  },
-  {
-   "id": "hNecZtPM454",
-   "title": "📖 🙏🫙The Gratitude Jar By Katrina Liu READ ALOUD",
-   "channel": "Moomi Read Alouds",
-   "channelId": "UCrXCCdJtmlhF1QtEuvPm4ow",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "gratitude"
-   ]
-  },
-  {
-   "id": "FK7jmAUoASI",
-   "title": "Gratitude is my Superpower | Read Aloud by Reading Pioneers Academy",
-   "channel": "Reading Pioneers Academy",
-   "channelId": "UC6Z9R-dZ7UPgeBCUUlnG3-w",
    "lang": "en",
    "bands": [
     "3-5",
@@ -7160,6 +6692,86 @@
    ],
    "themes": [
     "gratitude"
+   ]
+  }
+ ],
+ "screened": {
+  "version": 1,
+  "at": "2026-12-14T08:26:49.696Z",
+  "lists": [
+   "topics",
+   "build",
+   "private"
+  ],
+  "checked": 487,
+  "passed": 455,
+  "unreadable": "0.1%",
+  "suspended": [
+   "UC-biucJWhM8HwjsQ96uoIUw",
+   "UC10klh4B3aSae9LeGdeEjBQ",
+   "UC22BdTgxefuvUivrjesETjg",
+   "UC6Z9R-dZ7UPgeBCUUlnG3-w",
+   "UC7-_uJKpRJXmsxD2B0idDqg",
+   "UC9f78Z5hgtDt0n8JWyfBk8Q",
+   "UCEda76y9lKB7VTT1FI0xSvg",
+   "UCIdMuFFD42OKezEDsxzYqcA",
+   "UCQzdqwKaRDCQiFkbyr4XMOg",
+   "UCRmWJULBr4CIP5xUucVgOvw",
+   "UCc_VNUgjPdpaQdoHRVcCRYQ",
+   "UChDKyKQ59fYz3JO2fl0Z6sg",
+   "UCkJEpR7JmS36tajD34Gp4VA",
+   "UCndZeKfMCijd-tmjUN1a_FA",
+   "UCrXCCdJtmlhF1QtEuvPm4ow",
+   "UCu99W5TTPAucVN83TYQtCqQ",
+   "UCvQECJukTDE2i6aCoMnS-Vg"
+  ],
+  "drop": [
+   "k22LBxywCvA",
+   "fRO2lf-mKHw",
+   "lUoKToha9qc",
+   "HnJ1bqXUnIM",
+   "Bry8J78Awq0",
+   "W9CcdjEqUag",
+   "AkwWcHekMdo",
+   "y7eCB2F89K8",
+   "xf8mjbVRqao",
+   "MtEe3NJnqQs",
+   "Tm1kOhdmDlE",
+   "1nBwfZZvjKo",
+   "9dPJuWx--3U",
+   "2uFsnkWrtz4",
+   "TrizwEkTIRc",
+   "EvdnPp8rKEQ",
+   "yPxEMYe0F60",
+   "WER4I37Ri20",
+   "lLFT-QQISVE",
+   "y6XunxJMcaE",
+   "GQuXmAIcdCw",
+   "TvtbNr6VPMs",
+   "nbuVI9ek2qc",
+   "hNecZtPM454",
+   "FK7jmAUoASI",
+   "9bGpYwDus6s",
+   "GDqdOnHJj_Y",
+   "3Z-Ads5yRAs",
+   "6P-Y_M9q7RM",
+   "n2cSG1dcCHs"
+  ]
+ },
+ "held": [
+  {
+   "id": "KF7APAYPVxg",
+   "title": "Сказка : «Волк и семеро козлят»",
+   "channel": "Музыкаша",
+   "channelId": "UCuWutieg7_cZFWIEKXXifuA",
+   "lang": "ru",
+   "bands": [
+    "3-5",
+    "6-8",
+    "9-12"
+   ],
+   "themes": [
+    "tricks"
    ]
   }
  ]

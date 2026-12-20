@@ -193,7 +193,7 @@ func TestPCAppsData(t *testing.T) {
 	}
 	seen := map[string]bool{}
 	for _, a := range d.Apps.Apps {
-		if !appIDRe.MatchString(a.ID) || seen[a.ID] || a.Name == "" || (a.Kind != "game" && a.Kind != "chat") {
+		if !appIDRe.MatchString(a.ID) || seen[a.ID] || a.Name == "" || (a.Kind != "game" && a.Kind != "chat" && a.Kind != "assistant") {
 			t.Errorf("bad app %+v", a)
 		}
 		seen[a.ID] = true
@@ -203,5 +203,27 @@ func TestPCAppsData(t *testing.T) {
 		if len(a.Exe) == 0 {
 			t.Errorf("%s: no Windows exe names", a.ID)
 		}
+	}
+}
+
+func TestAssistantPermittedUntilParentBlocksAI(t *testing.T) {
+	d, _ := LoadData()
+	count := 0
+	for _, a := range d.Apps.Apps {
+		if a.Kind != "assistant" {
+			continue
+		}
+		count++
+		s := Settings{Band: "6-8"}
+		if s.AppMode(a, &d.Bands) != AppAllowed {
+			t.Fatal(a.ID)
+		}
+		s.BlockAI = true
+		if s.AppMode(a, &d.Bands) != AppBlocked {
+			t.Fatal(a.ID)
+		}
+	}
+	if count != 3 {
+		t.Fatal(count)
 	}
 }

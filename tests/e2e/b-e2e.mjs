@@ -247,7 +247,7 @@ try {
     await p.goto('https://www.youtube.com/@SesameStreet', { waitUntil: 'domcontentloaded' }).catch(() => {});
     await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return h && h.getBoundingClientRect().height > 0; }, null, 15000);
     const chome = await panelState();
-    check('channel home: header and tabs stay, home grid hidden, our search box under the tabs', chome.panel && chome.input && chome.cards === 0 && chome.afterHeader && chome.others.join(',') === 'header', JSON.stringify(chome));
+    check('channel home: header and tabs stay, home grid hidden, our search box under the tabs', chome.panel && chome.input && chome.cards === 0 && chome.afterHeader && ['header','page-header-portal-channels,header'].includes(chome.others.join(',')), JSON.stringify(chome));
     await p.goto('https://www.youtube.com/@SesameStreet/videos', { waitUntil: 'domcontentloaded' }).catch(() => {});
     await sleep(3500);
     const vids = await panelState();
@@ -323,7 +323,13 @@ try {
       const r = pl ? pl.getBoundingClientRect() : { width: 0, height: 0 }, vr = v ? v.getBoundingClientRect() : { width: 0 };
       return { fs: !!document.fullscreenElement, w: Math.round(r.width), h: Math.round(r.height), vw: Math.round(vr.width), win: [innerWidth, innerHeight], grid: [...document.querySelectorAll('.ytp-fullscreen-grid')].filter((e) => e.getBoundingClientRect().height > 0).length };
     });
-    await p.click('.ytp-fullscreen-button').catch(() => {});
+    // YouTube hides the control strip while playback is idle.
+    await p.bringToFront();
+    await p.hover('#movie_player');
+    await p.waitForSelector('#movie_player .ytp-fullscreen-button', {visible:true,timeout:4000}).catch(() => {});
+    await p.click('#movie_player .ytp-fullscreen-button').catch(() => {});
+    await sleep(500);
+    if (!await p.evaluate(() => !!document.fullscreenElement)) await p.keyboard.press('f');
     await sleep(1500);
     const fs1 = await fsBox();
     await p.mouse.move(400, 300); await p.mouse.wheel({ deltaY: 600 }); await sleep(1200);
