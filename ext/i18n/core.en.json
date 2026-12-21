@@ -1,4 +1,5 @@
 {
+  "rotateVideos": "Show different videos",
   "finishReady": "Need a moment to finish?",
   "finishWork": "Save your work or finish what you were watching. You can stop now, too.",
   "finishSelf": "Let my child take short extensions without a PIN",
@@ -167,8 +168,8 @@
   "blogNotice": "Includes the latest articles from the public blog in your language.",
   "growTitle": "Learning and AI",
   "screenedOnly": "Limit YouTube to Guard’s screened list for this age",
-  "screenedNote": "This keeps Focus mode on. Guard checks video titles and descriptions. It cannot check every picture or spoken word. Ages 3–5 always use the list.",
-  "bibleAllowed": "Include Bible activities and selected BibleProject videos from age 9",
+  "screenedNote": "This keeps Focus mode on. Ages 3–5 always use the list. With this limit off, children aged 9 and up can also see new suggestions after a video ends. Guard checks up to three public YouTube pages. It cannot check every image or spoken word.",
+  "bibleAllowed": "From age 9, include optional reading and occasional stories from BibleProject and Trisagion Films for Children",
   "blockAI": "Block known AI chat and homework-answer sites",
   "aiNote": "Includes ChatGPT, Gemini, Claude and similar services in this browser, even on allowed sites. Other apps, built-in assistants and new sites may still work. Guard’s offline hints remain available.",
   "helpBuild": "Help improve Guard",

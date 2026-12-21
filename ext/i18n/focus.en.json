@@ -1,4 +1,6 @@
 {
+  "ytRefresh": "Show different videos",
+  "ytAfter": "What could you explore next?",
   "gridLabel": "Videos picked for you",
   "cardLabel": "{title}, from {channel}",
   "gridEmpty": "New videos are on their way. Please look again a little later.",
@@ -10,7 +12,7 @@
   "ytCuratedNote": "Search shows videos only from the channels picked for your age.",
   "ytCuratedNone": "No videos from the picked channels match this search. Try another word.",
   "ytVideosTitle": "Videos for you",
-  "ytVideosFrom": "Picked for children of your age. New stories every day.",
+  "ytVideosFrom": "Explore how things work, make something or try a new idea.",
   "ytCommentsOff": "Comments are switched off.",
   "ytSideTitle": "More videos for you",
   "socHeading": "Feed-free mode",

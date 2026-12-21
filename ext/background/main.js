@@ -70,6 +70,11 @@ const ctx = {
   topics: () => (cfg ? topics.only(catsOf(cfg)) : null),
   // The matcher always (P2-175): what we recommend never carries these titles, whatever the switch says.
   feedTopics: () => feedMatcher,
+  canSuggest: () => {
+    if (!topicData?.terms?.length || !topicData?.feedTerms?.length) return false;
+    const s = guardState();
+    return !s.finish?.until && !s.bedtime && !s.paused && !s.homework && !s.videoOver && !s.timeOver;
+  },
   onConfig: (cb) => { if (typeof cb === 'function') cfgListeners.push(cb); },
   ready: null,
 };

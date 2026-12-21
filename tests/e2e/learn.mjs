@@ -35,6 +35,7 @@ try {
       return req.abort();
     });
     await p.evaluateOnNewDocument(locale => {
+      window.gridLoads = 0;
       window.settings = { config: { ageBand: '9-12', focusMode: false }, limits: {}, bibleAllowed: true };
       window.browser = {
         i18n: { getUILanguage: () => locale },
@@ -44,7 +45,7 @@ try {
           sendMessage: async ({ type, pin }) => {
             if (type === 'kg:core:pin') return { ok:pin === '2468' };
             if (type === 'kg:core:status') return window.settings;
-            if (type === 'kg:focus:videos') return { videos: [{ id: 'aaaaaaaaaaa', title: 'Sample', channel: 'Example' }] };
+            if (type === 'kg:focus:videos') return { videos: [{ id: 'aaaaaaaaaaa', title: 'Sample ' + (++window.gridLoads), channel: 'Example' }] };
             return null;
           },
         },
@@ -176,6 +177,9 @@ try {
     await p.waitForSelector('[data-activity="math"]');
     assert.equal(await p.$$eval('#learnCards a, [data-activity="bible"]', links => links.length), 0);
     await p.waitForSelector('#videoGrid .kgv-card');
+    await p.click('#rotateVideos');
+    await p.waitForFunction(()=>document.querySelector('#videoGrid .kgv-title')?.textContent==='Sample 2');
+    await fits();
     assert.equal(await p.$$eval('#tiles a[href^="https://raisesteady.com/"]', links => links.length), 0);
     await change({ youtubeBlocked: true });
     await p.waitForSelector('#vids[hidden]');

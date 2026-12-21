@@ -44,7 +44,7 @@ async function main() {
     $('honestPlayback').hidden = !state?.showPlayback;
     const learningOnly = !!(state?.homework || state?.timeOver);
     $('search').hidden = stopped || learningOnly;
-    const videos = !stopped && !learningOnly && !state.videoOver && !state.youtubeBlocked && state.config.focusMode !== false;
+    const videos = !stopped && !learningOnly && !state.finish?.until && !state.videoOver && !state.youtubeBlocked && state.config.focusMode !== false;
     const ageBand = state?.config.ageBand;
     const key = [ageBand, stopped, learningOnly, videos, state?.libraryBlocked, state?.youtubeBlocked, state?.bibleAllowed].join('/');
     if (key === view?.key) return;
@@ -76,6 +76,11 @@ async function main() {
   }
   api.runtime.onMessage.addListener(msg => {
     if (msg?.type === 'kg:core:config-changed' || msg?.type === 'kg:page:rules') refresh();
+  });
+  $('rotateVideos').addEventListener('click', async () => {
+    $('rotateVideos').disabled = true;
+    view = null;
+    try { await refresh(); } finally { $('rotateVideos').disabled = false; }
   });
   setInterval(refresh, 30000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

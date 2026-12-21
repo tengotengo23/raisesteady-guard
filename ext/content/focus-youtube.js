@@ -3,7 +3,7 @@
 //  - the home page (and trending/explore/gaming) shows only a large search box and the curated videos;
 //  - Shorts are gone everywhere (shelves, tabs, nav entries); a /shorts/<id> address opens as a normal
 //    watch page, or the block page for the 3-5 band. P2-294: this part runs with focus mode off too (class kg-ns);
-//  - the watch page shows our own fixed side column (reviewed videos only) in place of the related videos, no end-screen suggestions, autoplay off, and under 13 no comments;
+//  - the watch page shows a finite, rotating side column in place of the related videos, no end-screen suggestions, autoplay off, and under 13 no comments;
 //  - band youtubeMode "curated" (3-5): search results show only the curated channels, with one plain line saying so.
 // Hiding is CSS first (injected now, before YouTube paints), then our panel. Our notes sit in the page flow,
 // under the thing they belong to; nothing is drawn on top of YouTube's text.
@@ -59,7 +59,59 @@
     if (allowed && allowed.has(vid)) return 'ok';
     return screenedOnly ? 'block' : byChannel();
   }
-  if (typeof document === 'undefined') { globalThis.__kgFocusYt = { pageKind, channelKey, curatedVerdict, curatedItemOk, curatedWatchVerdict }; return; }
+  function relatedIds(links, current) {
+    const ids = new Set();
+    for (const link of links) {
+      try {
+        const u = new URL(link.getAttribute('href'), 'https://www.youtube.com');
+        if (!['https://www.youtube.com','https://m.youtube.com','https://youtube.com'].includes(u.origin) ||
+            u.pathname !== '/watch' || u.searchParams.has('list') || u.searchParams.getAll('v').length !== 1) continue;
+        const id = u.searchParams.get('v');
+        if (id !== current && /^[\w-]{11}$/.test(id || '')) ids.add(id);
+        if (ids.size >= 36) break;
+      } catch { /* malformed card */ }
+    }
+    return [...ids];
+  }
+  // Some watch pages defer rendering hidden recommendations. Read only the matching
+  // watch page's related shelf. Channel hints affect request order, never eligibility.
+  function relatedCards(links, scripts, current) {
+    const ids = new Set(relatedIds(links,current)), hints = {};
+    const add = (id, hint) => {
+      if (!/^[\w-]{11}$/.test(id || '') || id === current || (!ids.has(id) && ids.size >= 36)) return;
+      ids.add(id);
+      if (/^(?:UC[\w-]{22}|@[\w.-]{1,80})$/.test(hint || '')) hints[id] = hint;
+    };
+    for (const link of links) {
+      const card = link.closest?.('yt-lockup-view-model, ytd-compact-video-renderer, ytm-compact-video-renderer, ytm-video-with-context-renderer');
+      const href = card?.querySelector('a[href^="/@"], a[href^="/channel/"]')?.getAttribute('href');
+      if (href) add(relatedIds([link],current)[0],href.replace(/^\/(?:channel\/)?/,'').split('/')[0]);
+    }
+    for (const script of scripts) {
+      const text = script.textContent || '';
+      if (text.length > 5000000 || !/^\s*(?:var\s+)?ytInitialData\s*=/.test(text)) continue;
+      try {
+        const page = JSON.parse(text.slice(text.indexOf('=')+1).trim().replace(/;$/,''));
+        if (page.currentVideoEndpoint?.watchEndpoint?.videoId !== current) continue;
+        const shelf = page.contents?.twoColumnWatchNextResults?.secondaryResults?.secondaryResults?.results;
+        const walk = row => {
+          if (!row || typeof row !== 'object') return;
+          const item = row.lockupViewModel || row.compactVideoRenderer;
+          if (item) {
+            if (item.contentType && item.contentType !== 'LOCKUP_CONTENT_TYPE_VIDEO') return;
+            const data = JSON.stringify(item);
+            if (!data.includes('"/shorts/')) add(item.contentId || item.videoId,
+              /"(?:browseId|videoOwnerChannelId)":"(UC[\w-]{22})"/.exec(data)?.[1] ||
+              /"\/(@[\w.-]+)"/.exec(data)?.[1]);
+          } else if (!row.adSlotRenderer && !row.reelShelfRenderer) Object.values(row).forEach(walk);
+        };
+        walk(shelf);
+        break;
+      } catch { /* stale or unsupported page data: keep ordinary watch links only */ }
+    }
+    return { candidates:[...ids], hints };
+  }
+  if (typeof document === 'undefined') { globalThis.__kgFocusYt = { relatedCards, relatedIds, pageKind, channelKey, curatedVerdict, curatedItemOk, curatedWatchVerdict }; return; }
 
   const de = document.documentElement;
   if (!de || de.hasAttribute('data-kg-yt')) return;
@@ -71,7 +123,7 @@
   const EN = {
     ytSearchLabel: 'Search YouTube', ytSearchPlaceholder: 'Search for a video', ytSearchBtn: 'Search',
     ytCuratedNote: 'Search shows videos only from the channels picked for your age.', ytCuratedNone: 'No videos from the picked channels match this search. Try another word.',
-    ytVideosTitle: 'Videos for you', ytVideosFrom: 'Picked for children of your age. New stories every day.', ytCommentsOff: 'Comments are switched off.', ytSideTitle: 'More videos for you',
+    ytVideosTitle: 'Videos for you', ytVideosFrom: 'Explore how things work, make something or try a new idea.', ytCommentsOff: 'Comments are switched off.', ytSideTitle: 'More videos for you', ytAfter: 'What could you explore next?', ytRefresh: 'Show different videos',
     gridLabel: 'Videos picked for you', cardLabel: '{title}, from {channel}', gridEmpty: 'New videos are on their way. Please look again a little later.',
     gridOffline: "The videos need the internet. They'll come back when you're online.", gridSaved: 'Showing saved videos.',
   };
@@ -302,20 +354,26 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (!full) { shadow.replaceChildren(css, wrap); vidsFor = ''; return; }
     wrap.append(h('h2', { id: 'kgv' }, t('ytVideosTitle')), h('p', { class: 'from' }, t('ytVideosFrom')));
     const grid = h('div', { id: 'kggrid', 'aria-busy': 'true' });
-    wrap.append(grid);
+    const refresh = h('button', { type: 'button' }, t('ytRefresh'));
+    refresh.addEventListener('click', async () => {
+      refresh.disabled = true;
+      vidsFor = '';
+      try { await loadVideos(); } finally { refresh.disabled = false; }
+    });
+    wrap.append(grid, refresh);
     shadow.replaceChildren(css, wrap);
     vidsFor = '';
     loadVideos();
   }
 
   async function loadVideos() {
-    const key = `${st.ageBand}|${st.lang}`;
-    if (!shadow || vidsFor === key) return;
+    const key = `${st.ageBand}|${st.lang}|${st.bibleAllowed}|${st.youtubeMode}`;
+    if (!known || !strings || !shadow || vidsFor === key) return;
     vidsFor = key;
     const grid = shadow.getElementById('kggrid');
     if (!grid) { vidsFor = ''; return; }
     const res = await ask({ type: 'kg:focus:videos', ageBand: st.ageBand || undefined, lang: st.lang, limit: 24 });
-    if (!grid.isConnected) return;
+    if (!grid.isConnected || vidsFor !== key) return;
     grid.removeAttribute('aria-busy');
     const vids = (res && Array.isArray(res.videos) ? res.videos : []).filter((v) => v && ID_RE.test(v.id) && !topicHit(`${v.title} ${v.channel || ''}`));
     if (!vids.length) {
@@ -409,9 +467,8 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (!ok) noneTimer = setTimeout(() => { if (de.classList.contains('kg-cur') && !document.querySelector('[data-kg-ok]')) note.textContent = `${t('ytCuratedNote')} ${t('ytCuratedNone')}`; }, 2500);
   }
 
-  // ---- 4b. the watch page's side column: our own fixed list in place of YouTube's related videos ----
-  // Only reviewed videos (picked channels and approved videos, from the background's allow-list); never YouTube's
-  // suggestions. 8 to 12 cards, no endless scrolling, nothing plays by itself.
+  // ---- 4b. A finite list. A genuine end event can refresh it with filtered follow-ups.
+  // Only IDs enter the background check. Never copy YouTube markup, titles, click tracking or autoplay.
   const SIDE_CSS = `
 .p.side { max-width: none; margin: 0 0 16px; padding: 0; animation: kg-fade 220ms cubic-bezier(.2,.7,.2,1) both; }
 .side h2 { margin: 0 0 10px; font-size: 1.125em; }
@@ -424,13 +481,20 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
 .side .ch { font-size: .875em; }
 @media (prefers-reduced-motion: reduce) { .p.side { animation-name: kg-fade; } }`;
   let sideHost = null, sideShadow = null, sideFor = '';
-  function dropSide() { if (sideHost) sideHost.remove(); sideFor = ''; }
+  let endedFor = '', sideRequest = 0;
+  function dropSide() {
+    if (sideHost) sideHost.remove();
+    sideShadow?.replaceChildren();
+    sideFor = endedFor = '';
+    sideRequest++;
+  }
   function currentVideo() { try { const v = new URL(location.href).searchParams.get('v'); return ID_RE.test(v || '') ? v : ''; } catch { return ''; } }
   function placeSide() {
     const rel = MOBILE
       ? document.querySelector('ytm-item-section-renderer[section-identifier="related-items"]')
       : document.querySelector('ytd-watch-flexy #related');
-    const parent = rel ? rel.parentElement : MOBILE ? null : document.querySelector('ytd-watch-flexy #secondary-inner, ytd-watch-flexy #secondary');
+    const parent = rel ? rel.parentElement : MOBILE ? document.querySelector('ytm-watch, ytm-watch-page') :
+      document.querySelector('ytd-watch-flexy #secondary-inner, ytd-watch-flexy #secondary');
     if (!parent) return;
     if (!sideHost) {
       sideHost = document.createElement('div');
@@ -441,18 +505,36 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (rel) { if (rel.previousElementSibling !== sideHost) rel.before(sideHost); }
     else if (sideHost.parentElement !== parent || parent.firstElementChild !== sideHost) parent.prepend(sideHost);
     sideHost.classList.toggle('dark', de.hasAttribute('dark') || (MOBILE && matchMedia('(prefers-color-scheme: dark)').matches));
-    loadSide();
+    if (endedFor && endedFor !== currentVideo()) endedFor = '';
+    if (known && strings) loadSide();
   }
+  document.addEventListener('ended', (ev) => {
+    const video = ev.target, id = currentVideo();
+    if (!ev.isTrusted || !known || !id || !st.focusMode || location.pathname !== '/watch' ||
+        !video?.matches?.('video') || !video.ended || video.closest('.ad-showing, .ad-interrupting') ||
+        video !== document.querySelector('#movie_player video.html5-main-video, #movie_player video, ytm-watch video') ||
+        !Number.isFinite(video.duration) || video.duration < 60 || video.currentTime < video.duration - 2 ||
+        endedFor === id) return;
+    endedFor = id;
+    sideFor = '';
+    placeSide();
+  }, true);
+
   async function loadSide() {
     const v = currentVideo();
-    const key = `${v}|${st.ageBand}|${st.lang}|${strings ? 1 : 0}`;
-    if (!sideShadow || sideFor === key) return;
+    const after = !!v && endedFor === v;
+    const key = [v, st.ageBand, st.lang, st.youtubeMode, st.bibleAllowed, after].join('|');
+    if (!v || !sideShadow || sideFor === key) return;
+    const request = ++sideRequest;
     sideFor = key;
-    const res = await ask({ type: 'kg:focus:side', ageBand: st.ageBand || undefined, lang: st.lang, exclude: v ? [v] : [] });
-    if (sideFor !== key || !sideHost) return;
+    if (!after) sideShadow.replaceChildren();
+    const links = after && document.querySelectorAll('ytd-watch-flexy #related a[href], ytd-watch-next-secondary-results-renderer a[href], ytm-item-section-renderer[section-identifier="related-items"] a[href], .ytp-videowall-still[href]');
+    const res = await ask(after ? { type:'kg:focus:after', current:v, ...relatedCards(links,document.scripts,v) }
+      : { type:'kg:focus:side', lang:st.lang, exclude:[v] });
+    if (sideFor !== key || currentVideo() !== v || request !== sideRequest || !sideHost?.isConnected) return;
     const vids = (res && Array.isArray(res.videos) ? res.videos : [])
       .filter((x) => x && ID_RE.test(x.id) && x.id !== v && typeof x.title === 'string' && !topicHit(`${x.title} ${x.channel || ''}`)).slice(0, 12);
-    if (!res) sideFor = ''; // background not ready: try again on the next pass
+    if (!res && !after) sideFor = ''; // never repeat a network check on a DOM mutation
     const css = h('style'); css.textContent = PANEL_CSS + SIDE_CSS;
     if (!vids.length) { sideShadow.replaceChildren(css); return; }
     const wrap = h('section', { class: 'p side', 'aria-labelledby': 'kgs' });
@@ -465,7 +547,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
       a.append(img, tx);
       const li = h('li'); li.append(a); ul.append(li);
     }
-    wrap.append(h('h2', { id: 'kgs' }, t('ytSideTitle')), ul);
+    wrap.append(h('h2', { id: 'kgs', 'aria-live': 'polite' }, t(after ? 'ytAfter' : 'ytSideTitle')), ul);
     sideShadow.replaceChildren(css, wrap);
   }
 
@@ -598,6 +680,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (!on) { watchCheck = null; setClass('kg-hold', false); sweepShortsText(); return; }
     const curatedWatchPage = st.youtubeMode === 'curated' && /^\/watch/.test(p);
     if (!curatedWatchPage) { setClass('kg-hold', false); watchCheck = null; }
+    if (!feed) vidsFor = '';
     if (kind) placePanel(kind);
     if (de.classList.contains('kg-cur')) markResults();
     if (/^\/watch/.test(p)) watchPage();
@@ -647,7 +730,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
       const bandChanged = s.ageBand !== st.ageBand || s.youtubeMode !== st.youtubeMode || s.bibleAllowed !== st.bibleAllowed;
       const langChanged = s.lang !== st.lang;
       st = { ...st, ...s };
-      if (bandChanged) { curated = null; watchCheck = null; vidsFor = ''; }
+      if (bandChanged || langChanged) { curated = null; watchCheck = null; vidsFor = ''; dropSide(); }
       if (langChanged || !strings) loadStrings();
       else if (bandChanged && shadow) fillPanel();
     }
@@ -657,7 +740,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
   };
   async function loadStrings() {
     const r = await ask({ type: 'kg:focus:i18n', lang: st.lang });
-    if (r && r.strings) { strings = r.strings; if (shadow) fillPanel(); const n = document.getElementById(COM_ID); if (n) n.textContent = t('ytCommentsOff'); }
+    if (r && r.strings) { strings = r.strings; if (shadow) fillPanel(); schedule(); const n = document.getElementById(COM_ID); if (n) n.textContent = t('ytCommentsOff'); }
   }
   api.storage.local.get('kg.b.focus').then(async (r) => {
     let s = r && r['kg.b.focus'];
