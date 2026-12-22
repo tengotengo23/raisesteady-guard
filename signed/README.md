@@ -1,6 +1,6 @@
 # Signed Firefox add-on
 
-`raisesteady-guard-firefox.xpi` is the [listed Firefox extension](https://addons.mozilla.org/firefox/addon/raisesteady-guard/), version 0.7.2. Mozilla validated it without errors, warnings or notices and signed it as version ID 6899540.
+`raisesteady-guard-firefox.xpi` is the [listed Firefox extension](https://addons.mozilla.org/firefox/addon/raisesteady-guard/), version 0.7.3. Mozilla validated it without errors, warnings or notices and signed it as version ID 6907590.
 
 The Windows installer puts this file next to the agent. The Linux packages include it at `/usr/lib/raisesteady-guard/raisesteady-guard.xpi`. Both packaging scripts stage it as `dist/raisesteady-guard.xpi`.
 
