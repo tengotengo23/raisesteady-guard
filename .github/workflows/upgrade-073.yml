@@ -1,0 +1,108 @@
+name: Upgrade Guard from 0.7.2
+on:
+  push:
+    branches: [verify/guard-0.7.3-upgrade]
+permissions:
+  contents: read
+env:
+  PREVIOUS: https://github.com/tengotengo23/raisesteady-guard/releases/download/v0.7.2
+  KG_URL: http://127.0.0.1:47615/v1
+  FIREFOX: ad0063e058f2e5af5078431025f517581212d80210194c06c972f0203fbe59f7
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: fe225dd02021c7b5bb799c82bfd7b43c74aab2a6
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache: false
+      - name: Build the exact candidate
+        shell: bash
+        run: |
+          choco install nsis --version=3.11 -y --no-progress
+          KG_WINRES=1 bash tools/build-agent.sh
+          bash tools/build-installer.sh --skip-agent
+      - name: Install 0.7.2 and check that updating preserves protection
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $file = "$env:RUNNER_TEMP\previous.exe"
+          $policy = 'HKLM:\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\kjfgpfhdfdilbkibcegclnbnlfkokcke\policy'
+          $xpi = 'C:\Program Files\RaiseSteadyGuard\raisesteady-guard.xpi'
+          Invoke-WebRequest "$env:PREVIOUS/RaiseSteadyGuardSetup.exe" -OutFile $file
+          if ((Get-FileHash $file).Hash -ne 'aad0752f874a79d821c5366bec9a4a256d01ac9551de28e7701465fdcc02b206') { throw "Wrong previous installer" }
+          function Wait-Guard {
+            for ($n=0; $n -lt 50; $n++) {
+              try {
+                $t=(Get-ItemProperty $policy).agentToken
+                $s=Invoke-RestMethod "$env:KG_URL/state" -Headers @{'X-KG-Token'=$t} -TimeoutSec 3
+                if ($s.band -eq '9-12' -and $s.limits.browseMin -eq 120) { return $s }
+              } catch {}
+              Start-Sleep 1
+            }
+            throw 'Missing service or incorrect profile'
+          }
+          $p=Start-Process $file -ArgumentList '/S','/ACCOUNTS=all','/BAND=9-12','/PIN=2468' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {throw "Previous install failed"}
+          $null=Wait-Guard
+          if ((Get-FileHash $xpi).Hash -eq $env:FIREFOX) { throw 'Expected the previous Firefox bundle' }
+          $headers=@{'X-KG-Token'=(Get-ItemProperty $policy).agentToken}
+          $s=Invoke-RestMethod "$env:KG_URL/usage" -Headers $headers -Method Post -ContentType 'application/json' -Body '{"browser":"edge","browseSec":7}'
+          if ($s.used.browseSec -ne 7) {throw 'Could not record test usage'}
+          $p=Start-Process dist\RaiseSteadyGuardSetup.exe -ArgumentList '/S','/UPDATE' -Wait -PassThru
+          if ($p.ExitCode -ne 0) {throw "Update failed"}
+          $s=Wait-Guard
+          if ((Get-Service RaiseSteadyGuard).Status -ne 'Running' -or $s.used.browseSec -ne 7) { throw 'Missing service or usage' }
+          if ((Get-ItemProperty $policy).agentToken -ne $headers['X-KG-Token']) { throw 'Browser identity changed' }
+          if ((Get-FileHash $xpi).Hash -ne $env:FIREFOX) { throw 'Wrong Firefox payload' }
+          $result=Invoke-RestMethod "$env:KG_URL/pin" -Headers $headers -Method Post -ContentType 'application/json' -Body '{"pin":"2468"}'
+          if (-not $result.ok) {throw 'PIN did not survive'}
+          Write-Host 'Windows upgrade verified with the original PIN, browser identity, age, limit and time used, and the new Firefox bundle.'
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: fe225dd02021c7b5bb799c82bfd7b43c74aab2a6
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: agent/go.mod
+          cache: false
+      - name: Build the exact candidate
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.47.0
+          NFPM="$(go env GOPATH)/bin/nfpm" bash tools/build-linux.sh
+      - name: Install 0.7.2 and check that updating preserves protection
+        run: |
+          set -euo pipefail
+          pkg=raisesteady-guard_0.7.2-1_amd64.deb
+          pol=/etc/opt/chrome/policies/managed/raisesteady-guard.json
+          xpi=/usr/lib/raisesteady-guard/raisesteady-guard.xpi
+          curl -fsSL "$PREVIOUS/$pkg" -o "/tmp/$pkg"
+          echo "d358708576b059888de8d3881d6e1aafb1909bbcd09eeb2f07e368679255a0e1  /tmp/$pkg" | sha256sum -c -
+          sudo apt-get install -y "/tmp/$pkg"
+          sudo env KG_PIN=2468 raisesteady-guard setup --yes --band 9-12 --pin-env KG_PIN --family-dns on
+          test "$(sha256sum "$xpi" | cut -d' ' -f1)" != "$FIREFOX"
+          browser_token() { sudo jq -er '.["3rdparty"].extensions.kjfgpfhdfdilbkibcegclnbnlfkokcke.agentToken' "$pol"; }
+          token="$(browser_token)"
+          get_state() {
+            curl -fsS --retry 10 --retry-delay 1 --retry-connrefused -H "X-KG-Token: $token" "$KG_URL/state" | jq -e '.band=="9-12" and .limits.browseMin==120' >/dev/null
+          }
+          get_state
+          curl -fsS -H "X-KG-Token: $token" -H 'Content-Type: application/json' -d '{"browser":"edge","browseSec":7}' "$KG_URL/usage" | jq -e '.used.browseSec==7' >/dev/null
+          sudo apt-get install -y ./dist/linux/raisesteady-guard_0.7.3-1_amd64.deb < /dev/null
+          systemctl is-active raisesteady-guard.service
+          systemctl is-enabled raisesteady-guard.service
+          get_state
+          test "$token" = "$(browser_token)"
+          echo "$FIREFOX  $xpi" | sha256sum -c -
+          curl -fsS -H "X-KG-Token: $token" "$KG_URL/state" | jq -e '.used.browseSec==7' >/dev/null
+          curl -fsS -H "X-KG-Token: $token" -H 'Content-Type: application/json' -d '{"pin":"2468"}' "$KG_URL/pin" | jq -e '.ok==true' >/dev/null
+          echo "Ubuntu upgrade verified with the original PIN, browser identity, age, limit and time used, and the new Firefox bundle."
