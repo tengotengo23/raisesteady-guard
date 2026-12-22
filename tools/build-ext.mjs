@@ -9,7 +9,7 @@
 // 4. checks the manifest's files, rulesets (valid JSON, unique ids, total <= 12 MB) and i18n keys
 // 5. writes dist/chromium-dev, dist/firefox-dev (dev key + test hook), dist/chromium, dist/firefox
 //    (store: no key, no test hook) and dist/raisesteady-guard-<version>-{chromium,firefox}.zip
-import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync, rmSync, copyFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, existsSync, rmSync, copyFileSync, utimesSync, chmodSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
@@ -166,7 +166,7 @@ function build(target, dev) {
   if (!existsSync(notices)) fail('missing THIRD-PARTY-NOTICES.txt');
   copyFileSync(notices, join(out, 'THIRD-PARTY-NOTICES.txt'));
   writeJSON(join(out, 'manifest.json'), targetManifest(target, dev));
-  writeFileSync(join(out, 'background/build-info.js'), `// Written by tools/build-ext.mjs\nexport const BUILD = ${JSON.stringify({ dev, target, builtAt: new Date().toISOString() })};\n`);
+  writeFileSync(join(out, 'background/build-info.js'), `// Written by tools/build-ext.mjs\nexport const BUILD = ${JSON.stringify({ dev, target })};\n`);
   log('wrote', relative(ROOT, out));
   return out;
 }
@@ -179,7 +179,13 @@ if (!devOnly) {
     const out = build(target, false);
     const zip = join(DIST, `raisesteady-guard-${manifest.version}-${target}.zip`);
     rmSync(zip, { force: true });
-    execFileSync('zip', ['-r', '-X', '-q', zip, '.'], { cwd: out });
+    // Store builds must compare byte for byte across clean checkouts.
+    const files = readdirSync(out, { recursive:true }).filter(f=>statSync(join(out,f)).isFile()).sort();
+    for (const f of files) {
+      chmodSync(join(out,f), 0o644);
+      utimesSync(join(out,f), 946684800, 946684800);
+    }
+    execFileSync('zip', ['-X', '-q', zip, '-@'], {cwd:out, input:files.join('\n')+'\n', env:{...process.env,TZ:'UTC'}});
     log('zip', relative(ROOT, zip), `${(statSync(zip).size / 1048576).toFixed(2)} MB`);
   }
 }

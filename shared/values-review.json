@@ -1,7 +1,7 @@
 {
  "version": 1,
  "note": "P2-175: review of the values candidates (5 Nov 2026): two Fable reviewers (review-en.json, review-ru-ka.json in worklog/phase-2-grow/P2-175/) plus the director (Sesame Workshop, Einzelganger, Disney Kids; Jon Muth versions with Buddhist monks; a hype-titled stoicism video; two Georgian rows in doubt). Only approved ids reach the pool; new candidates wait for a review. P2-294 fix round (30 Nov 2026): five channel ids added to rejectChannels after the channel review (see worklog/phase-2-grow/P2-294/channel-decisions.md).",
- "reviewed": "2026-11-30",
+ "reviewed": "2026-12-22",
  "approve": [
   "BxtYsX0IxbE",
   "TPdr2F2-dic",
@@ -341,11 +341,9 @@
   "-LLsAsXHYZw",
   "SRJqmRPcOII",
   "6u_N6h8yxmU",
-  "6alumIkpFOE",
   "QSE0wyJyd3o",
   "fiSiMO4-69g",
   "VcsYsw4wPXM",
-  "dEi24MzqwzE",
   "2QYwz9EdUbk",
   "Ebm5G0PhHuM",
   "3H0HLa1VZLM",
@@ -507,6 +505,8 @@
   "vlisOKKN3D8"
  ],
  "reject": [
+  "6alumIkpFOE",
+  "dEi24MzqwzE",
   "hZ5924uuXXM",
   "jfqj7Qs-9Is",
   "OEXEwaHwcQM",
@@ -720,6 +720,7 @@
   "DcAmAeCrdJ8"
  ],
  "rejectChannels": [
+  "UC0MXCIEspd1cBXivnaeVRTQ",
   "UCXQZTtGgsy6QHH2fg-OJ_eA",
   "UC-qJXZpIFyi747gJdjHYT1A",
   "UChxs2JEil6cmU5NzJukv4jw",

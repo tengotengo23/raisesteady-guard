@@ -85,6 +85,26 @@ test('the pool builder filters: length, views, topics, junk, religious, dropped 
   assert.deepEqual(buildPool(candidates, { approve: ['abcdefghij0', 'abcdefghij1'], reject: ['abcdefghij1'] }).map((v) => v.id), ['abcdefghij0']);
 });
 
+test('“Reading is” stays out of recommendations even after a rename or a fresh upload', () => {
+  const read = name => JSON.parse(readFileSync(new URL(`../../shared/${name}.json`, import.meta.url), 'utf8'));
+  const review = read('values-review'), pool = read('values-videos');
+  const channelId = 'UC0MXCIEspd1cBXivnaeVRTQ';
+  const removed = ['6alumIkpFOE', 'dEi24MzqwzE'];
+  assert.ok(review.rejectChannels.includes(channelId));
+  for (const id of removed) {
+    assert.ok(review.reject.includes(id));
+    assert.ok(!review.approve.includes(id));
+  }
+  const upload = { id:'sampleNew01', title:'Sharing a book', channel:'New name', channelId,
+    lang:'en', bands:['6-8'], themes:['relationships'] };
+  const stale = { ...review, approve:[...review.approve, upload.id] };
+  assert.equal(buildPool([{ ...upload, channelId:'UCabcdefghijklmnopqrstuv' }], stale).length, 1);
+  assert.deepEqual(buildPool([upload], stale), []);
+  assert.ok(![...pool.videos, ...(pool.held || [])].some(v => v.channelId === channelId || removed.includes(v.id)));
+  assert.ok(!read('channels').channels.some(c => c.id === channelId));
+  assert.ok(!Object.hasOwn(read('videos').channels, channelId));
+});
+
 test('the pool file: reviewed, valid, no topic titles, every band and the three languages covered', { skip: !existsSync(new URL('../../shared/values-videos.json', import.meta.url)) && 'no pool yet' }, () => {
   const pool = JSON.parse(readFileSync(new URL('../../shared/values-videos.json', import.meta.url), 'utf8'));
   const review = JSON.parse(readFileSync(new URL('../../shared/values-review.json', import.meta.url), 'utf8'));

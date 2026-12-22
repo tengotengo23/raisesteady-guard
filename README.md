@@ -4,7 +4,7 @@ Free, open-source child-safe browsing for Windows and Linux computers: one insta
 
 Made with AI, provided without any guarantee, and supported on a voluntary basis: see [About this project](#about-this-project).
 
-**Version 0.7.2** rotates age-matched videos on each visit. Use **Show different videos** for another set. From age nine, regular Focus mode can check additional YouTube suggestions when a recommended video ends. Turn on the screened list to keep suggestions within the included collection. [Download the latest desktop release](https://github.com/tengotengo23/raisesteady-guard/releases/latest). Check the extension version and last report for each browser on the parent page after installation. Browser policies alone cannot confirm that the extension is running.
+**Version 0.7.3** rotates age-matched videos on each visit. Use **Show different videos** for another set. From age nine, regular Focus mode can check additional YouTube suggestions when a recommended video ends. Turn on the screened list to keep suggestions within the included collection. [Download the latest desktop release](https://github.com/tengotengo23/raisesteady-guard/releases/latest). Check the extension version and last report for each browser on the parent page after installation. Browser policies alone cannot confirm that the extension is running.
 
 ## Try the new family features
 

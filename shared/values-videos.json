@@ -4498,21 +4498,6 @@
    ]
   },
   {
-   "id": "6alumIkpFOE",
-   "title": "Friends - Animated Read Aloud Book for Kids",
-   "channel": "Reading is",
-   "channelId": "UC0MXCIEspd1cBXivnaeVRTQ",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8",
-    "9-12"
-   ],
-   "themes": [
-    "relationships"
-   ]
-  },
-  {
    "id": "QSE0wyJyd3o",
    "title": "Unit 20 Friendship - Story 1: \"My Best Friend\" by Alyssa Liang",
    "channel": "TigerCub Learning",
@@ -4547,20 +4532,6 @@
    "title": "Llama Llama - Sharing and Caring",
    "channel": "Llama Llama & Friends",
    "channelId": "UCwRH9UZco_BkbUXuQuVl1hQ",
-   "lang": "en",
-   "bands": [
-    "3-5",
-    "6-8"
-   ],
-   "themes": [
-    "relationships"
-   ]
-  },
-  {
-   "id": "dEi24MzqwzE",
-   "title": "Should I Share My Ice Cream?-An Elephant and Piggie Book - Animated Read Aloud Book for Kids",
-   "channel": "Reading is",
-   "channelId": "UC0MXCIEspd1cBXivnaeVRTQ",
    "lang": "en",
    "bands": [
     "3-5",
@@ -6704,7 +6675,7 @@
    "private"
   ],
   "checked": 487,
-  "passed": 455,
+  "passed": 453,
   "unreadable": "0.1%",
   "suspended": [
    "UC-biucJWhM8HwjsQ96uoIUw",
