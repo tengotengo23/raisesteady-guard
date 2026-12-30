@@ -6,6 +6,7 @@ name: upgrade from 0.7.3
 on:
   push:
     branches: [verify/guard-0.9.0-upgrade]
+    paths-ignore: [.github/workflows/probe.yml, .github/workflows/linux.yml, .github/workflows/windows.yml, tests/upgrade/probe-session.ps1]
 permissions:
   contents: read
 env:
