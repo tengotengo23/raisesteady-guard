@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"raisesteady-guard/agent/internal/core"
@@ -69,6 +70,9 @@ func TestUpdateWhileSetupWaits(t *testing.T) {
 
 // When the note cannot be saved, the service goes on as before.
 func TestUpdateWhileSetupWaitsOnAFullDisk(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("only Linux notes who installed Guard, and Windows ignores the mode of a folder")
+	}
 	fs, svc, d, p := setup(t)
 	if _, _, err := PackageInstall(storeSys{fs}, svc, d, p, "/x", nil); err != nil {
 		t.Fatal(err)

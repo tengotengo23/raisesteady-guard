@@ -326,19 +326,14 @@ func TestServiceRunsAgainAfterAFailure(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			c := newPC(t)
 			c.must(c.install)
-			// Another program holds the record for the moment.
-			if err := os.Chmod(c.p.State, 0); err != nil {
-				t.Fatal(err)
-			}
+			release := holdFile(t, c.p.State) // another program, for the moment
 			if err := do(c); err == nil {
 				t.Error("no error although the record could not be read")
 			}
 			if !c.svc.running {
 				t.Error("the service stays stopped")
 			}
-			if err := os.Chmod(c.p.State, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			release()
 			c.must(c.uninstall)
 			c.asBefore()
 		})

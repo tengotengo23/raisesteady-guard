@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -194,6 +195,7 @@ func TestSettingsComeBackWhileTheServiceStops(t *testing.T) {
 // with the package; a DNS setting of unclear origin stays and is named.
 func TestLinuxRemovalWithoutTheDataFolder(t *testing.T) {
 	t.Parallel()
+	modes := runtime.GOOS != "windows" // Windows keeps no owner, group and others
 	c := &filesPC{newPC(t), t.TempDir()}
 	ff := filepath.Join(c.root, ffFile)
 	c.must(func() error { return os.MkdirAll(filepath.Dir(ff), 0o755) })
@@ -219,7 +221,7 @@ func TestLinuxRemovalWithoutTheDataFolder(t *testing.T) {
 		if got := c.firefox(); len(got) != 1 || got["DisablePocket"] == nil {
 			t.Errorf("Firefox's policies after the command: %v", got)
 		}
-		if fi, err := os.Stat(ff); err != nil || fi.Mode().Perm() != 0o644 {
+		if fi, err := os.Stat(ff); err != nil || modes && fi.Mode().Perm() != 0o644 {
 			t.Errorf("Firefox cannot read its policies: %v, %v", fi.Mode(), err)
 		}
 	}
@@ -228,7 +230,7 @@ func TestLinuxRemovalWithoutTheDataFolder(t *testing.T) {
 			return err
 		}
 		if strings.Contains(p, ".kept-") { // the file as it was, for the administrator alone
-			if fi, err := d.Info(); err != nil || fi.Mode().Perm() != 0o600 {
+			if fi, err := d.Info(); err != nil || modes && fi.Mode().Perm() != 0o600 {
 				t.Errorf("%s: %v, %v", p, fi.Mode(), err)
 			}
 			return nil
