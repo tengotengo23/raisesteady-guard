@@ -1,0 +1,25 @@
+# Verification branch only, not a release: how Windows describes the session a parent sits at.
+name: probe
+on:
+  push:
+    branches: [verify/guard-0.9.0-upgrade]
+    paths: [.github/workflows/probe.yml, tests/upgrade/probe-session.ps1]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  session:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-2022, windows-2025, windows-11-arm]
+    name: ${{ matrix.on }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: new, run-id: "52861423653", github-token: "${{ github.token }}" }
+      - shell: pwsh
+        run: pwsh -NoProfile -File tests\upgrade\probe-session.ps1 -Setup new\RaiseSteadyGuardSetup.exe -Disposable
