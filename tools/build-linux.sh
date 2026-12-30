@@ -10,6 +10,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AG="$ROOT/agent"
 node "$ROOT/tools/build-study.mjs"
+# shellcheck source=/dev/null
 source "$ROOT/tools/family-build.sh"
 DATA="$AG/internal/core/data"
 WEB="$AG/internal/api/web"
@@ -170,7 +171,7 @@ EOF
   for l in en ka ru; do cp "$ROOT/installer/terms-$l.txt" "$st/"; done
   [ -n "$XPI" ] && cp "$XPI" "$st/raisesteady-guard.xpi"
   chmod 0755 "$st/raisesteady-guard" "$st/install.sh" "$st/preinstall.sh" "$st/uninstall.sh" "$st/open-parent-page"
-  if tar --version 2>/dev/null | grep -q GNU; then
+  if [[ "$(tar --version 2>/dev/null)" == *GNU* ]]; then
     tar -C "$OUT" --owner=0 --group=0 --numeric-owner -czf "$OUT/$name.tar.gz" "$name"
   else
     COPYFILE_DISABLE=1 tar --no-xattrs -C "$OUT" --uid 0 --gid 0 -czf "$OUT/$name.tar.gz" "$name"
