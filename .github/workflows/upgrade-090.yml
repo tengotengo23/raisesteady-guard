@@ -1,0 +1,158 @@
+# Verification branch only, not a release: the published 0.7.3 on clean
+# computers, updated to this source with the command 0.7.3 itself runs.
+# Age, limit, time used, PIN, browser identity and other people's settings must
+# be the same afterwards, and the removal must leave nothing of Guard.
+name: upgrade from 0.7.3
+on:
+  push:
+    branches: [verify/guard-0.9.0-upgrade]
+permissions:
+  contents: read
+env:
+  OLD: https://github.com/tengotengo23/raisesteady-guard/releases/download/v0.7.3
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
+      - run: bash tests/upgrade/prepare.sh
+      - run: shellcheck -S warning tests/upgrade/*.sh
+      - name: Build and test (vet, all Go tests, packages)
+        run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.47.0
+          NFPM="$(go env GOPATH)/bin/nfpm" bash tools/build-linux.sh
+      - run: cd dist/linux && sha256sum *.deb *.rpm *.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/linux/*.deb
+            dist/linux/*.rpm
+            dist/linux/*.tar.gz
+          retention-days: 7
+
+  units:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: bash tests/upgrade/prepare.sh
+      - run: bash tools/build-agent.sh --no-test
+      - name: Go tests with the race detector
+        run: go -C agent test -race -count=1 ./...
+        env: { CGO_ENABLED: "1" }
+
+  linux:
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-24.04 amd64, on: ubuntu-24.04, cpu: amd64, kinds: deb tar }
+          - { name: ubuntu-24.04 arm64, on: ubuntu-24.04-arm, cpu: arm64, kinds: deb tar }
+          - { name: ubuntu-22.04 amd64, on: ubuntu-22.04, cpu: amd64, kinds: deb }
+          - { name: debian-12 amd64, on: ubuntu-24.04, cpu: amd64, kinds: deb, image: "docker.io/library/debian:12" }
+          - { name: debian-13 amd64, on: ubuntu-24.04, cpu: amd64, kinds: deb, image: "docker.io/library/debian:13" }
+          - { name: fedora-43 amd64, on: ubuntu-24.04, cpu: amd64, kinds: rpm, image: "registry.fedoraproject.org/fedora:43" }
+          - { name: fedora-44 amd64, on: ubuntu-24.04, cpu: amd64, kinds: rpm tar, image: "registry.fedoraproject.org/fedora:44" }
+          - { name: fedora-44 arm64, on: ubuntu-24.04-arm, cpu: arm64, kinds: rpm, image: "registry.fedoraproject.org/fedora:44" }
+          - { name: fedora-45 amd64, on: ubuntu-24.04, cpu: amd64, kinds: rpm, image: "registry.fedoraproject.org/fedora:45" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: linux, path: new }
+      - name: The published 0.7.3
+        run: |
+          mkdir old && cd old
+          for f in raisesteady-guard_0.7.3-1_{amd64,arm64}.deb raisesteady-guard-0.7.3-1.{x86_64,aarch64}.rpm raisesteady-guard-0.7.3-linux-{amd64,arm64}.tar.gz; do
+            curl -fsSL --retry 5 -O "$OLD/$f"
+          done
+          sha256sum -c - <<'S'
+          96858ad75a5b04c010bd4fe39675ccb670f68cd724a8bcedf5cf83ed6805c2ce  raisesteady-guard_0.7.3-1_amd64.deb
+          e755e372adc33b145fc0b8b40750b7306a86317a746c6f897566fb998e864c40  raisesteady-guard_0.7.3-1_arm64.deb
+          78e61f97cf6a83bd70e51a4ec8ea00f0bfc903af4a502a177ef683747f1c0276  raisesteady-guard-0.7.3-1.x86_64.rpm
+          4dbb071cf23c5c45e8233cfa754ca1f3391dc9786886f0c8f6b34a3d2e360efb  raisesteady-guard-0.7.3-1.aarch64.rpm
+          eb16cc3f2d4d8f6cfe8bbbe2019913524c74d9071da55af4106137754435ea49  raisesteady-guard-0.7.3-linux-amd64.tar.gz
+          1ce644523928fa6dd2b72c8dd5e4689fb1c1ccf2dcdcaf66a54204270e1e26f6  raisesteady-guard-0.7.3-linux-arm64.tar.gz
+          S
+      - name: A throwaway computer
+        if: matrix.image
+        run: bash tests/upgrade/container.sh ${{ matrix.image }}
+      - name: Update from 0.7.3 in every case
+        run: |
+          sudo timedatectl set-timezone Asia/Tokyo
+          if [ -n "${{ matrix.image }}" ]; then run() { sudo podman exec -w /kg kgpc "$@"; }; else run() { sudo "$@"; }; fi
+          rpmcpu=$([ ${{ matrix.cpu }} = amd64 ] && echo x86_64 || echo aarch64)
+          failed=0
+          for kind in ${{ matrix.kinds }}; do
+            case $kind in
+              deb) old=(old/*_${{ matrix.cpu }}.deb); new=(new/*_${{ matrix.cpu }}.deb) ;;
+              rpm) old=(old/*.$rpmcpu.rpm); new=(new/*.$rpmcpu.rpm) ;;
+              tar) old=(old/*-${{ matrix.cpu }}.tar.gz); new=(new/*-${{ matrix.cpu }}.tar.gz) ;;
+            esac
+            for case in absent pocket malformed backup; do
+              run bash tests/upgrade/from-073.sh $kind $case "${old[0]}" "${new[0]}" || failed=1
+            done
+          done
+          exit $failed
+
+  setup:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
+      - name: Build and test the agent and the setup
+        shell: bash
+        run: |
+          bash tests/upgrade/prepare.sh
+          choco install nsis --version=3.11 -y --no-progress
+          KG_WINRES=1 bash tools/build-agent.sh
+          bash tools/build-installer.sh --skip-agent
+          sha256sum dist/*.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/RaiseSteadyGuardSetup.exe, retention-days: 7 }
+
+  windows:
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-2022, windows-2025, windows-11-arm]
+    name: ${{ matrix.on }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: new }
+      - name: Update from the published 0.7.3
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-TimeZone -Id 'Tokyo Standard Time'
+          Invoke-WebRequest "$env:OLD/RaiseSteadyGuardSetup.exe" -OutFile old.exe
+          $new = 'new\RaiseSteadyGuardSetup.exe'
+          # This build carries no add-on file (tests/upgrade/prepare.sh), so the file of 0.7.3 stays.
+          pwsh -NoProfile -File tests\upgrade\rehearse-upgrade.ps1 -Old old.exe -New $new `
+            -NewSha256 (Get-FileHash $new).Hash -FirefoxSha256 ad0063e058f2e5af5078431025f517581212d80210194c06c972f0203fbe59f7 -Out out -Disposable
+          if ($LASTEXITCODE -ne 0) { throw "rehearsal failed: $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "${{ matrix.on }}", path: out }

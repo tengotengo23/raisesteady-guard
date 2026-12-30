@@ -23,6 +23,8 @@
 // ended). A sign-in page is never a verdict on a video: it counts as unreadable and is not cached.
 // The values list keeps, under "held", the entries whose page could not be read, so the next run checks them again;
 // an entry without a valid channelId is left out (the channel watch must see every video).
+import { skipRecommendation } from '../ext/background/recommendation-filter.js';
+import { isInstitutional } from './score-channels.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -106,7 +108,7 @@ async function check(id, channelId, shownTitle = '') {
   // The title we show is screened too when the page's differs (a translated page title, a renamed video).
   const own = page && shownTitle && shownTitle !== page.title ? { ...page, title: `${page.title} · ${shownTitle}` } : page;
   const r = screen.screen(own, { vetted: vettedOf(channelId), transcript: transcriptOf(id) });
-  return { id, channelId, ...r, published: own ? own.published : '', error: own ? '' : error || (meta ? 'other channel' : 'unreadable') };
+  return { id, channelId, ...r, omit: isInstitutional(own?.channel || '', '') || skipRecommendation({ ...own, id, channelId, transcript: transcriptOf(id) }), published: own ? own.published : '', error: own ? '' : error || (meta ? 'other channel' : 'unreadable') };
 }
 async function pool(items, fn) {
   let next = 0;
@@ -120,14 +122,14 @@ let done = 0;
 const chIds = Object.keys(candidates).filter((id) => CH_RE.test(id));
 await pool(chIds, async (ch) => {
   if (screen.deny[ch]) return;
-  const list = (candidates[ch] || []).filter((v) => v && ID_RE.test(v.id)).sort((a, b) => String(b.published || '').localeCompare(String(a.published || '')));
+  const list = (candidates[ch] || []).filter((v) => v && ID_RE.test(v.id) && !skipRecommendation(v,ch)).sort((a, b) => String(b.published || '').localeCompare(String(a.published || '')));
   const ok = [];
   for (const v of list) {
     if (ok.length >= PER_CHANNEL) break;
     const r = await check(v.id, ch, String(v.title || ''));
     if (!feedResults.has(ch)) feedResults.set(ch, []);
     feedResults.get(ch).push(r);
-    if (r.ok) ok.push({ id: v.id, title: v.title, channel: v.channel, published: r.published || v.published || '' });
+    if (r.ok && !r.omit) ok.push({ id: v.id, title: v.title, channel: v.channel, published: r.published || v.published || '' });
   }
   passedFeed[ch] = ok;
   process.stdout.write(`\r[screen-videos] channels ${++done}/${chIds.length}`);
@@ -136,8 +138,8 @@ process.stdout.write('\n');
 
 // 2. The values list, with the entries a past run could not read (review S2). Each entry must name its channel (S3).
 const valuesIn = [...(valuesFile.videos || []), ...(Array.isArray(valuesFile.held) ? valuesFile.held : [])]
-  .filter((v, i, a) => v && ID_RE.test(v.id) && a.findIndex((w) => w && w.id === v.id) === i);
-const values = valuesIn.filter((v) => CH_RE.test(v.channelId || ''));
+  .filter((v, i, a) => v && ID_RE.test(v.id) && a.findIndex((w) => w && w.id === v.id) === i && !skipRecommendation(v));
+const values = valuesIn.filter((v) => CH_RE.test(v.channelId || '') && !isInstitutional(v.channel || '', ''));
 const noChannel = valuesIn.length - values.length;
 const valueResults = new Map();
 done = 0;
@@ -175,7 +177,7 @@ const feedChannels = {};
 for (const c of channelList) if (passedFeed[c.id] && passedFeed[c.id].length && !suspended[c.id]) feedChannels[c.id] = passedFeed[c.id];
 const feedDrop = merge(pastDrop(shippedVideos), [...contentDrops([...feedResults.values()].flat()),
   ...Object.keys(suspended).flatMap((id) => (candidates[id] || []).map((v) => v.id))]);
-const keptValues = values.filter((v) => { const r = valueResults.get(v.id); return r && r.ok && !suspended[v.channelId]; });
+const keptValues = values.filter((v) => { const r = valueResults.get(v.id); return r && r.ok && !r.omit && !suspended[v.channelId]; });
 const unreadOnly = (r) => r && !r.ok && r.error !== 'other channel' && r.fails.every((f) => f.term === 'unreadable');
 const heldValues = values.filter((v) => unreadOnly(valueResults.get(v.id)) && !suspended[v.channelId]);
 const valuesDrop = merge(pastDrop(valuesFile), contentDrops([...valueResults.values()]).concat(values.filter((v) => suspended[v.channelId]).map((v) => v.id)));

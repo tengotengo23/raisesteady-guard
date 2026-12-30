@@ -11,10 +11,18 @@ import (
 	"strings"
 	"sync"
 
+	"unsafe"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
 	"raisesteady-guard/agent/internal/policy"
+)
+
+var (
+	procRegFlushKey                 = advapi32.NewProc("RegFlushKey")
+	procRegSetValueEx               = advapi32.NewProc("RegSetValueExW")
+	_                 policy.Syncer = Registry{}
 )
 
 // Registry is the real registry. Roots: "HKLM" or "HKU\<name>".
@@ -45,49 +53,49 @@ func notFound(err error) bool {
 	return errors.Is(err, registry.ErrNotExist) || errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND)
 }
 
+// openKey opens an existing key; a missing one gives policy.ErrNotFound. A policy
+// key of a user that shuts SYSTEM out is first repaired as ensureKey does it:
+// otherwise its values could be neither read, nor changed, nor removed.
+func openKey(root, key string, access uint32) (registry.Key, error) {
+	base, p, sid, err := split(root, key)
+	if err != nil {
+		return 0, err
+	}
+	k, err := registry.OpenKey(base, p, access|view)
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) && sid != "" && underPolicies(p) && strings.Count(p, `\`) >= 3 {
+		if k, err = ensureKey(base, p, sid); err == nil {
+			k.Close()
+			k, err = registry.OpenKey(base, p, access|view)
+		}
+	}
+	if err != nil && notFound(err) {
+		return 0, policy.ErrNotFound
+	}
+	return k, err
+}
+
 // Get implements policy.Registry.
 func (Registry) Get(root, key, name string) (policy.Value, error) {
-	base, p, _, err := split(root, key)
+	k, err := openKey(root, key, registry.QUERY_VALUE)
 	if err != nil {
-		return policy.Value{}, err
-	}
-	k, err := registry.OpenKey(base, p, registry.QUERY_VALUE|view)
-	if err != nil {
-		if notFound(err) {
-			return policy.Value{}, policy.ErrNotFound
-		}
 		return policy.Value{}, err
 	}
 	defer k.Close()
-	_, typ, err := k.GetValue(name, nil)
-	if err != nil {
-		if notFound(err) {
+	// The value may grow between asking for its size and reading it.
+	for size := 256; ; {
+		buf := make([]byte, size)
+		n, typ, err := k.GetValue(name, buf)
+		switch {
+		case err == nil:
+			return decode(typ, buf[:n]), nil
+		case errors.Is(err, registry.ErrShortBuffer) && n > size:
+			size = n
+		case notFound(err):
 			return policy.Value{}, policy.ErrNotFound
+		default:
+			return policy.Value{}, err
 		}
-		return policy.Value{}, err
 	}
-	switch typ {
-	case registry.SZ, registry.EXPAND_SZ:
-		s, _, err := k.GetStringValue(name)
-		if err != nil {
-			return policy.Value{}, err
-		}
-		return policy.Str(s), nil
-	case registry.MULTI_SZ:
-		l, _, err := k.GetStringsValue(name)
-		if err != nil {
-			return policy.Value{}, err
-		}
-		return policy.Multi(strings.Join(l, "\n")), nil
-	case registry.DWORD:
-		d, _, err := k.GetIntegerValue(name)
-		if err != nil {
-			return policy.Value{}, err
-		}
-		return policy.DW(uint32(d)), nil
-	}
-	// Another type: never equal to ours, so Apply rewrites it.
-	return policy.Value{Kind: policy.Kind(100 + typ)}, nil
 }
 
 // userSDDL is the ACL of every key the agent writes in a user's hive: SYSTEM
@@ -130,7 +138,8 @@ func protect(name, sid string) error {
 // from Software\Policies\<Vendor> down to the key written gets the protected
 // ACL (keys that existed before us too), so the user can neither change nor
 // delete the policies. The one exception is a Software\Policies\Microsoft key
-// that Windows made: its ACL is left as Windows set it.
+// that Windows made: its ACL is left as Windows set it. A key that shuts us
+// out exists too: protect opens it again.
 func ensureKey(base registry.Key, p, sid string) (registry.Key, error) {
 	if sid == "" {
 		k, _, err := registry.CreateKey(base, p, registry.ALL_ACCESS|view)
@@ -141,11 +150,11 @@ func ensureKey(base registry.Key, p, sid string) (registry.Key, error) {
 	for i := 2; i <= len(parts); i++ {
 		cur := strings.Join(parts[:i], `\`)
 		depth := i - 3 // 0 = Software\Policies, 1 = vendor, 2 = product
-		existed := false
-		if k, err := registry.OpenKey(base, cur, registry.QUERY_VALUE|view); err == nil {
+		k, err := registry.OpenKey(base, cur, registry.QUERY_VALUE|view)
+		if err == nil {
 			k.Close()
-			existed = true
 		}
+		existed := err == nil || errors.Is(err, windows.ERROR_ACCESS_DENIED)
 		// Software\Policies itself only when we create it (it normally exists,
 		// read-only for the user).
 		guarded := underPolicies(cur) && ((depth >= 1 && !(existed && depth == 1 && strings.EqualFold(parts[3], "Microsoft"))) ||
@@ -155,7 +164,7 @@ func ensureKey(base registry.Key, p, sid string) (registry.Key, error) {
 				return 0, err
 			}
 		}
-		k, _, err := registry.CreateKey(base, cur, registry.ALL_ACCESS|view)
+		k, _, err = registry.CreateKey(base, cur, registry.ALL_ACCESS|view)
 		if err != nil {
 			return 0, err
 		}
@@ -185,6 +194,14 @@ func underPolicies(p string) bool {
 
 // Set implements policy.Registry.
 func (Registry) Set(root, key, name string, v policy.Value) error {
+	typ, data, err := encode(v)
+	if err != nil {
+		return err
+	}
+	n, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return err
+	}
 	base, p, sid, err := split(root, key)
 	if err != nil {
 		return err
@@ -194,15 +211,29 @@ func (Registry) Set(root, key, name string, v policy.Value) error {
 		return err
 	}
 	defer k.Close()
-	switch v.Kind {
-	case policy.String:
-		return k.SetStringValue(name, v.S)
-	case policy.DWord:
-		return k.SetDWordValue(name, v.D)
-	case policy.MultiSZ:
-		return k.SetStringsValue(name, strings.Split(v.S, "\n"))
+	if r, _, _ := procRegSetValueEx.Call(uintptr(k), uintptr(unsafe.Pointer(n)), 0, uintptr(typ),
+		uintptr(unsafe.Pointer(unsafe.SliceData(data))), uintptr(len(data))); r != 0 {
+		return windows.Errno(r)
 	}
-	return errors.New("unsupported value kind")
+	return nil
+}
+
+// Sync implements policy.Syncer. Windows itself writes a hive to the disk some
+// time after a change; RegFlushKey returns once the whole hive is there.
+func (Registry) Sync(root string) error {
+	key := ""
+	if root == "HKLM" {
+		key = "SOFTWARE" // the root of the hive file that holds the policies
+	}
+	k, err := openKey(root, key, registry.QUERY_VALUE)
+	if err != nil {
+		return err
+	}
+	defer k.Close()
+	if r, _, _ := procRegFlushKey.Call(uintptr(k)); r != 0 {
+		return windows.Errno(r)
+	}
+	return nil
 }
 
 // DeleteValue implements policy.Registry.
@@ -227,15 +258,8 @@ func (Registry) DeleteValue(root, key, name string) error {
 
 // ValueNames implements policy.Registry.
 func (Registry) ValueNames(root, key string) ([]string, error) {
-	base, p, _, err := split(root, key)
+	k, err := openKey(root, key, registry.QUERY_VALUE)
 	if err != nil {
-		return nil, err
-	}
-	k, err := registry.OpenKey(base, p, registry.QUERY_VALUE|view)
-	if err != nil {
-		if notFound(err) {
-			return nil, policy.ErrNotFound
-		}
 		return nil, err
 	}
 	defer k.Close()
@@ -244,15 +268,8 @@ func (Registry) ValueNames(root, key string) ([]string, error) {
 
 // SubKeys implements policy.Registry.
 func (Registry) SubKeys(root, key string) ([]string, error) {
-	base, p, _, err := split(root, key)
+	k, err := openKey(root, key, registry.ENUMERATE_SUB_KEYS)
 	if err != nil {
-		return nil, err
-	}
-	k, err := registry.OpenKey(base, p, registry.ENUMERATE_SUB_KEYS|view)
-	if err != nil {
-		if notFound(err) {
-			return nil, policy.ErrNotFound
-		}
 		return nil, err
 	}
 	defer k.Close()

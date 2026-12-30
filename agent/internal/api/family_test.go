@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestBlogOnlyForUnlockedParent(t *testing.T) {
 	}
 	r.cfg.News = core.NewsOn
 	html := page()
-	for _, term := range []string{"A story &amp; a book", "From the RaiseSteady blog", "Submit an idea", "Join development on GitHub", "noopener noreferrer"} {
+	for _, term := range []string{"A story &amp; a book", "From the RaiseSteady blog", "Submit an idea", "Report a problem privately", `href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20idea"`, `href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20private%20report"`, "Join development on GitHub", "noopener noreferrer"} {
 		if !strings.Contains(html, term) {
 			t.Errorf("missing %s", term)
 		}
@@ -44,6 +45,34 @@ func TestBlogOnlyForUnlockedParent(t *testing.T) {
 		t.Fatal("hidden post returned")
 	}
 }
+
+// Ideas, content reports and private problem reports are drafts in the parent's own email app (P2-418). Guard hands
+// over an address and a subject: no text, no name and no history, in every language and for every child.
+func TestFeedbackRoutesAreEmptyDrafts(t *testing.T) {
+	r := newRig(t)
+	b := newBrowser(t, r)
+	mail := regexp.MustCompile(`mailto:[^"]*`)
+	to := "mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20"
+	want := []string{to + "idea", to + "content%20report", to + "private%20report"}
+	if got := mail.FindAllString(b.send("GET", "/parent", nil, "").Body.String(), -1); len(got) != 0 {
+		t.Fatalf("before the PIN: %v", got)
+	}
+	b.login("2468")
+	for _, lang := range []string{"en", "ka", "ru"} {
+		for _, child := range []string{"0", "1"} {
+			html := b.send("GET", "/parent?a="+child+"&lang="+lang, nil, "").Body.String()
+			if got := mail.FindAllString(html, -1); strings.Join(got, " ") != strings.Join(want, " ") {
+				t.Errorf("%s, child %s: %v", lang, child, got)
+			}
+			for _, key := range []string{"idea", "ideaNotice", "content", "contentNotice", "concern", "concernNotice"} {
+				if !strings.Contains(html, T(lang, key)) {
+					t.Errorf("%s, child %s: %s is missing", lang, child, key)
+				}
+			}
+		}
+	}
+}
+
 func TestParentLearningSettings(t *testing.T) {
 	r := newRig(t)
 	b := newBrowser(t, r)

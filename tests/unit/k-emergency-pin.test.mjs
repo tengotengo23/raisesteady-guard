@@ -36,7 +36,8 @@ test('the time zone comes first, then the browser region, then the region of the
   assert.equal(browserRegion(['en-US'], N, 'Etc/UTC', data.zones), 'US', 'no country for the zone: the language region');
   assert.equal(browserRegion(['en-US'], N, 'toString', data.zones), 'US', 'no prototype keys');
   assert.equal(browserRegion(['en-GB', 'en'], N), 'GB');
-  assert.equal(browserRegion(['ka'], N), 'GE');
+  assert.equal(browserRegion(['ka'], N), '', 'never infer a country from a language alone');
+  assert.equal(browserRegion(['ka-GE'], N), 'GE', 'keep explicitly named regions');
   assert.equal(browserRegion(['ru-RU'], N), 'RU');
   assert.equal(browserRegion(['en-US'], N), 'US');
   assert.equal(browserRegion(['fr', 'de-DE'], N), 'DE', 'a later tag with a region beats a bare first language');
@@ -48,7 +49,8 @@ test('the sentence: one number, or the services grouped by number; no helpline w
   assert.equal(emergencyLine(t, '112'), 'In an emergency, call 112 from a phone.');
   assert.equal(emergencyLine(t, N.JP), 'In an emergency, call from a phone: police 110, ambulance and fire 119.');
   assert.equal(emergencyLine(t, N.CN), 'In an emergency, call from a phone: police 110, ambulance 120, fire 119.');
-  assert.equal(emergencyLine(t, undefined), 'In an emergency, call 112 from a phone.');
+  // No country was resolved. Keep the same guidance as the country picker.
+  assert.equal(emergencyLine(t, undefined), t('sosLocal'));
   assert.equal(emergencyLine(tFor('ka'), '112'), 'საგანგებო შემთხვევაში ტელეფონით დარეკე 112-ზე.');
   assert.equal(emergencyLine(tFor('ru'), N.JP), 'В экстренном случае позвони с телефона: полиция 110, скорая и пожарные 119.');
   for (const lang of ['en', 'ka', 'ru']) {

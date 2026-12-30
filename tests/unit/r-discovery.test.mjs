@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../../ext/content/topics.js';
 import '../../ext/content/focus-youtube.js';
-import { initVideos, channelsFor } from '../../ext/background/videos.js';
+import { initVideos, channelsFor, reviewCurrent, REVIEW_MAX_DAYS } from '../../ext/background/videos.js';
 import { checkRelated, learningRank, specialist, optional, storyDay, suitable } from '../../ext/background/discovery.js';
 
 const read = file => JSON.parse(readFileSync(new URL('../../shared/'+file+'.json', import.meta.url)));
@@ -36,7 +36,7 @@ function fixture(t,ageBand='13-15',mode='focus') {
       onConfig:()=>{},feedTopics:()=>topics,canSuggest:()=>state.allow});
   }
   t.mock.method(globalThis,'fetch',async (url,options)=>{
-    if(url.startsWith('ext://guard/data/')) return {json:async()=>read(url.split('/').pop().slice(0,-5))};
+    if(url.startsWith('ext://guard/data/')) {const f=url.split('/').pop().slice(0,-5); return {json:async()=>state.files?.[f] ?? read(f)};}
     calls.push({url,options});
     return state.respond(new URL(url).searchParams.get('v'));
   });
@@ -198,4 +198,73 @@ test('Read watch links and only the current related shelf. Ignore Shorts, foreig
   const scripts=[{textContent:'var ytInitialData = '+JSON.stringify(data)+';'}];
   assert.deepEqual(relatedCards(links,scripts,id),{candidates:[fresh,other],hints:{[other]:steve.id}});
   assert.deepEqual(relatedCards([],scripts,fresh).candidates,[]);
+});
+
+test('A changed, missing, expired or withdrawn review empties or shrinks the shelf, also after a restart (P2-418, G13)',async t=>{
+  const reviewed=Date.parse(library.screened.at);
+  t.mock.timers.enable({apis:['Date'],now:reviewed+86400000});
+  const x=fixture(t,'9-12');
+  const load=(file,change)=>{const f=structuredClone(read(file)); change(f); return f;};
+  const first=await x.grid(24);
+  assert.equal(first.length,24);
+
+  // Withdrawn: named as failed, or gone from the list. Neither comes back, from a grid, the column or YouTube's own row.
+  const [dropId,goneId]=ids(first.filter(v=>library.channels[v.channelId]?.some(y=>y.id===v.id)));
+  x.files={videos:load('videos',f=>{
+    f.screened.drop.push(dropId);
+    for(const c of Object.keys(f.channels)) f.channels[c]=f.channels[c].filter(v=>v.id!==goneId);
+  })};
+  for(let run=0;run<3;run++){
+    x.restart(); x.storage.session={};
+    for(let i=0;i<8;i++) for(const v of await x.grid(48)) assert.ok(v.id!==dropId&&v.id!==goneId);
+    assert.ok(!ids((await x.ask('side')).videos).some(id=>id===dropId||id===goneId));
+    const list=await x.ask('channels');
+    assert.ok(!list.videos.includes(dropId)&&!list.videos.includes(goneId)&&list.blocked.includes(dropId));
+  }
+  const at=(await x.grid())[0].id;
+  assert.ok(!ids((await x.after(at,[dropId])).videos).includes(dropId));
+
+  // A channel suspended by the newer review leaves whole.
+  const lost=first.find(v=>library.channels[v.channelId]).channelId;
+  x.files={videos:load('videos',f=>f.screened.suspended.push(lost))};
+  x.restart();
+  for(let i=0;i<8;i++) assert.ok(!(await x.grid(48)).some(v=>v.channelId===lost));
+
+  // Missing: no header, no date, no file. Nothing is offered or played from it.
+  for(const files of [{videos:load('videos',f=>delete f.screened)},{videos:load('videos',f=>delete f.screened.at)},
+    {'values-videos':load('values-videos',f=>{f.screened.at='soon';})},{videos:{}}]){
+    x.files=files; x.restart();
+    assert.deepEqual(await x.grid(),[]);
+    assert.deepEqual((await x.ask('side')).videos,[]);
+    assert.deepEqual((await x.ask('channels')).videos,[]);
+  }
+
+  // Expired: the same worker stops on the day, and a restart does not bring the list back.
+  x.files=null; x.restart();
+  t.mock.timers.setTime(reviewed+REVIEW_MAX_DAYS*86400000);
+  const last=(await x.grid())[0].id;
+  assert.ok(last);
+  t.mock.timers.tick(1);
+  const calls=x.calls.length;
+  for(let run=0;run<2;run++){
+    assert.deepEqual(await x.grid(),[]);
+    assert.deepEqual((await x.after(last,[fresh])).videos,[]);
+    const list=await x.ask('channels');
+    assert.deepEqual(list.videos,[]);
+    assert.equal(list.checksReady,true); // a parent can still allow one video
+    assert.ok(list.blocked.length>0);
+    x.restart();
+  }
+  assert.equal(x.calls.length,calls);
+  assert.equal(reviewCurrent(library,reviewed-86400000*30),true); // a clock set back
+});
+
+test('The shipped shelf keeps rejected and suspended entries out (P2-418, G14)',()=>{
+  const review=read('values-review');
+  const shelf=new Set([...Object.values(library.channels).flat(),...stories.videos].map(v=>v.id));
+  const listed=new Set([...Object.keys(library.channels),...stories.videos.map(v=>v.channelId)]);
+  const name=x=>typeof x==='string'?x:x.id;
+  for(const id of [...review.reject.map(name),...dropped]) assert.ok(!shelf.has(id),id);
+  for(const id of [...review.rejectChannels.map(name),...library.screened.suspended,...stories.screened.suspended]) assert.ok(!listed.has(id),id);
+  for(const c of review.rejectChannels.map(name)) assert.ok(!byId.has(c),c);
 });

@@ -10,11 +10,14 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"raisesteady-guard/agent/internal/api"
 	"raisesteady-guard/agent/internal/core"
@@ -38,23 +41,28 @@ type Sys struct {
 // New returns the system for the data folder.
 func New(dataDir string) *Sys { return &Sys{FS: FS{Root: "/"}, DataDir: dataDir} }
 
-// Reg returns the policy files as a registry. A damaged image is set aside
-// and the next apply writes everything again.
-func (s *Sys) Reg() policy.Registry {
+// Reg returns the policy files as a registry.
+func (s *Sys) Reg() policy.Registry { return s.files() }
+func (s *Sys) SetupOwner() string {
+	if id := s.FS.SetupOwner(); id != "" || os.Getenv("SUDO_UID") != "" || os.Getenv("PKEXEC_UID") != "" {
+		return id
+	}
+	return s.FS.desktopOwner(s.DesktopUsers())
+}
+
+func (s *Sys) files() *policy.FileRegistry {
 	s.once.Do(func() {
-		image := filepath.Join(s.DataDir, "policy-image.json")
-		r, err := policy.OpenFileRegistry(s.Root, image)
-		if err != nil {
-			_ = os.Rename(image, image+".damaged")
-			r, _ = policy.OpenFileRegistry(s.Root, image)
-		}
-		if r != nil {
-			r.StoreURL = s.StoreURL
-		}
-		s.reg = r
+		// A record that cannot be read is no reason to do without a registry:
+		// each apply tries again, reports it, and changes no file before.
+		s.reg, _ = policy.OpenFileRegistry(s.Root, filepath.Join(s.DataDir, "policy-image.json"))
+		s.reg.StoreURL = s.StoreURL
 	})
 	return s.reg
 }
+
+// ClosedFolders names, by browser id, the folder that keeps a browser from
+// reading Guard's settings. It is not Guard's folder, so Guard leaves it.
+func (s *Sys) ClosedFolders() map[string]string { return ClosedFor(s.files().Closed()) }
 
 // FirefoxFromStore: on Linux Firefox installs the add-on from
 // addons.mozilla.org unless the configuration names another address.
@@ -94,13 +102,20 @@ func (s *Sys) Classify(list core.UnsupportedList, path, product string) guard.Ma
 	return guard.ClassifyLinux(list, path, product)
 }
 
-// Processes implements guard.System.
+// Processes implements guard.System. A browser is closed when it does not see
+// our files, so they must not change during the look. When one looks wrong,
+// another Guard process may have changed them: read its record and look again.
 func (s *Sys) Processes() ([]guard.Proc, error) {
-	var exp Expect
-	if r, ok := s.Reg().(*policy.FileRegistry); ok && r != nil {
-		exp = ExpectFrom(r.Written())
+	r := s.files()
+	look := func() (procs []guard.Proc, err error) {
+		r.Steady(func(written map[string]string) { procs, err = s.FS.Processes(ExpectFrom(written)) })
+		return procs, err
 	}
-	return s.FS.Processes(exp)
+	procs, err := look()
+	if err == nil && slices.ContainsFunc(procs, Unverified) && r.Refresh() == nil {
+		return look()
+	}
+	return procs, err
 }
 
 // ProductName is not used on Linux.
@@ -326,6 +341,33 @@ func systemdRuns() bool {
 	return err == nil
 }
 
+// flush waits until the file systems that hold these folders have written
+// everything to the disk. A folder that does not exist holds nothing.
+func flush(dirs ...string) error {
+	for _, dir := range dirs {
+		f, err := os.Open(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		err = unix.Syncfs(int(f.Fd()))
+		f.Close()
+		if err != nil {
+			return fmt.Errorf("write %s to the disk: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// Settle makes the program, its links and its unit last. rpm and install.sh
+// leave that to the system, which takes its time, and btrfs may keep a file
+// that is flushed later (Guard's records) without what came before it.
+func (Services) Settle(exePath string) error {
+	return flush(filepath.Dir(exePath), "/usr/bin", "/usr/local/bin", filepath.Dir(ownUnit))
+}
+
 // Install writes the unit if no package did, then enables it.
 func (Services) Install(exePath string) error {
 	if !unitInstalled() {
@@ -338,8 +380,13 @@ func (Services) Install(exePath string) error {
 			return err
 		}
 	}
-	_, err := systemctl("enable", Unit)
-	return err
+	if _, err := systemctl("enable", Unit); err != nil {
+		return err
+	}
+	// So that Guard also starts after a power cut. It is enabled now, and
+	// starting it matters more than a disk that fails here.
+	_ = flush(filepath.Dir(ownUnit))
+	return nil
 }
 
 // Start starts the service (at the next start of the system when systemd is

@@ -1,8 +1,7 @@
 // Focus mode on YouTube. Runs at document_start on youtube.com and m.youtube.com and follows
 // YouTube's single-page navigation. With focus mode on:
 //  - the home page (and trending/explore/gaming) shows only a large search box and the curated videos;
-//  - Shorts are gone everywhere (shelves, tabs, nav entries); a /shorts/<id> address opens as a normal
-//    watch page, or the block page for the 3-5 band. P2-294: this part runs with focus mode off too (class kg-ns);
+//  - Shorts are hidden and direct Shorts addresses blocked even with focus mode off (class kg-ns).
 //  - the watch page shows a finite, rotating side column in place of the related videos, no end-screen suggestions, autoplay off, and under 13 no comments;
 //  - band youtubeMode "curated" (3-5): search results show only the curated channels, with one plain line saying so.
 // Hiding is CSS first (injected now, before YouTube paints), then our panel. Our notes sit in the page flow,
@@ -111,7 +110,53 @@
     }
     return { candidates:[...ids], hints };
   }
-  if (typeof document === 'undefined') { globalThis.__kgFocusYt = { relatedCards, relatedIds, pageKind, channelKey, curatedVerdict, curatedItemOk, curatedWatchVerdict }; return; }
+  function singleWatchVid(search = '') {
+    try {
+      const q = String(search || '').replace(/^\?/, '');
+      if (!q) return '';
+      const ids = [];
+      for (const part of q.split('&')) {
+        if (!part) continue;
+        const eq = part.indexOf('=');
+        const k = decodeURIComponent((eq >= 0 ? part.slice(0, eq) : part).replace(/\+/g, ' '));
+        if (k === 'v') ids.push(decodeURIComponent((eq >= 0 ? part.slice(eq + 1) : '').replace(/\+/g, ' ')));
+      }
+      return ids.length === 1 && /^[\w-]{11}$/.test(ids[0]) ? ids[0] : '';
+    } catch { return ''; }
+  }
+  function shortsTarget(u) {
+    let path = u.pathname;
+    try { path = decodeURIComponent(path); } catch { /* use the browser path */ }
+    if (/^\/+shorts(?:\/|$)/i.test(path)) return { kind: 'video' };
+    const c = /^(\/(?:@[^/]+|channel\/[\w-]+|c\/[^/]+|user\/[^/]+))\/shorts(?:\/|$)/i.exec(u.pathname);
+    if (c) return { kind: 'tab', url: `${c[1]}/videos` };
+    return null;
+  }
+  const FEED_CHILD = /^(?:YTD-SECTION-LIST-RENDERER|YTD-RICH-GRID-RENDERER|YTD-TWO-COLUMN-BROWSE-RESULTS-RENDERER|YTM-SECTION-LIST-RENDERER|YTM-RICH-GRID-RENDERER|YTD-CONTINUATION-ITEM-RENDERER|YTD-SPINNER)$/i;
+  const HEADER_TAG = /^(?:YT-PAGE-HEADER-RENDERER|YTD-C4-TABBED-HEADER-RENDERER|YTD-CAROUSEL-HEADER-RENDERER|YTD-TOPIC-CHANNEL-DETAILS-RENDERER|YTD-INTERACTIVE-TABBED-HEADER-RENDERER|YTD-TABBED-PAGE-HEADER-RENDERER)$/i;
+  function isHiddenEl(c) {
+    if (!c) return true;
+    if (c.hidden) return true;
+    if (typeof c.hasAttribute === 'function' && c.hasAttribute('hidden')) return true;
+    if (typeof c.getAttribute === 'function' && c.getAttribute('aria-hidden') === 'true') return true;
+    return false;
+  }
+  function pickChannelHeader(children, { elapsedMs = 0, waitMs = 1200 } = {}) {
+    const list = [];
+    for (const c of children || []) {
+      if (!c) continue;
+      const id = String(c.id || '');
+      const tag = String(c.tagName || '').toUpperCase();
+      if (id === 'kg-yt-home' || id === 'page-header-portal-channels' || FEED_CHILD.test(tag)) continue;
+      if (id === 'header' || /^(?:channel-header|page-header|header-container)$/i.test(id) || HEADER_TAG.test(tag) || /(?:^|-)header(?:-|$)/i.test(tag)) {
+        list.push(c);
+      }
+    }
+    const header = list.find((c) => !isHiddenEl(c)) || null;
+    if (header) return { status: 'found', header, duplicates: list.filter((c) => c !== header) };
+    return { status: elapsedMs >= waitMs ? 'fallback' : 'wait', header: null, duplicates: list };
+  }
+  if (typeof document === 'undefined') { globalThis.__kgFocusYt = { relatedCards, relatedIds, pageKind, channelKey, curatedVerdict, curatedItemOk, curatedWatchVerdict, shortsTarget, singleWatchVid, pickChannelHeader }; return; }
 
   const de = document.documentElement;
   if (!de || de.hasAttribute('data-kg-yt')) return;
@@ -124,13 +169,15 @@
     ytSearchLabel: 'Search YouTube', ytSearchPlaceholder: 'Search for a video', ytSearchBtn: 'Search',
     ytCuratedNote: 'Search shows videos only from the channels picked for your age.', ytCuratedNone: 'No videos from the picked channels match this search. Try another word.',
     ytVideosTitle: 'Videos for you', ytVideosFrom: 'Explore how things work, make something or try a new idea.', ytCommentsOff: 'Comments are switched off.', ytSideTitle: 'More videos for you', ytAfter: 'What could you explore next?', ytRefresh: 'Show different videos',
-    gridLabel: 'Videos picked for you', cardLabel: '{title}, from {channel}', gridEmpty: 'New videos are on their way. Please look again a little later.',
+    gridLabel: 'Videos picked for you', cardLabel: '{title}, from {channel}', gridEmpty: 'There are no videos to show right now.', gridLesson: 'Try a lesson',
     gridOffline: "The videos need the internet. They'll come back when you're online.", gridSaved: 'Showing saved videos.',
+    ytChannelFallback: 'Search or pick a place to continue:', ytChannelVideos: 'Videos on this channel', ytHome: 'YouTube home',
   };
 
   // Optimistic until storage answers: focus on, so the feed never flashes.
   let st = { focusMode: true, ageBand: null, youtubeMode: 'focus', kids: true, lang: 'en' };
   let known = false, strings = null, curated = null, curatedVids = new Set(), curatedBlocked = new Set(), curatedOnly = false, lastUrl = '', vidsFor = '';
+  let curatedEpoch = 0, curatedLoading = null, videoReq = 0, stringsReq = 0;
   const t = (k, vars = {}) => String((strings && strings[k]) || EN[k] || k).replace(/\{(\w+)\}/g, (m, x) => (vars[x] != null ? String(vars[x]) : m));
   const ask = (msg) => api.runtime.sendMessage(msg).catch(() => null);
 
@@ -147,10 +194,13 @@
   const topicHit = (text) => {
     if (!topics || topicsAllowYt || !text) return false;
     const m = topics.matchTitle(text);
-    if (m.hit) topicKind = m.kind === 'values' ? 'values' : 'topic';
+    if (m.hit) topicKind = m.kind === 'values' || m.kind === 'family' ? m.kind : 'topic';
     return m.hit;
   };
-  const toTopicPage = () => location.replace(api.runtime.getURL(`pages/blocked.html?reason=topic${topicKind === 'values' ? '&kind=values' : ''}&site=youtube.com`));
+  /** Guard closes a search itself: the background first hears which one, so that a search for help gets the emergency
+   *  guidance instead of "not for your age" (P2-418). It never waits longer than a second. */
+  const closeSearch = async (q) => { await Promise.race([ask({ type: 'kg:core:topic-search', q }), new Promise((r) => setTimeout(r, 1000))]); toTopicPage(); };
+  const toTopicPage = () => location.replace(api.runtime.getURL(`pages/blocked.html?reason=topic${topicKind === 'topic' ? '' : '&kind=' + topicKind}&site=youtube.com`));
   const TOPIC_ITEMS = 'ytd-video-renderer, yt-lockup-view-model, ytd-rich-item-renderer, ytd-compact-video-renderer, ytd-grid-video-renderer, ytd-playlist-renderer, ytd-radio-renderer, ytd-channel-renderer, ytd-reel-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-rich-item-renderer';
   const TITLE_SEL = '#video-title, a#video-title-link, h3, #channel-title, .yt-lockup-metadata-view-model__title, .yt-lockup-metadata-view-model-wiz__title, .media-item-headline, .compact-media-item-headline';
   // The description line YouTube shows under a result (P2-201): the block page reads the description too.
@@ -176,7 +226,7 @@
     const p = location.pathname;
     if (/^\/results/.test(p)) {
       const q = new URLSearchParams(location.search).get('search_query') || '';
-      if (topicHit(q)) toTopicPage();
+      if (topicHit(q)) closeSearch(q);
       return;
     }
     // Hashtag, channel and playlist pages: the page's own title and header (in-page navigation never reloads).
@@ -196,7 +246,7 @@
   }
 
   // ---- 1. CSS, now ----
-  const SHORTS_LINK = 'a[href^="/shorts/"]';
+  const SHORTS_LINK = ':is(a[href^="/shorts/" i],a[href="/shorts" i],a[href*=".youtube.com/shorts/" i],a[href*="//youtube.com/shorts/" i],a[href*=".youtube-nocookie.com/shorts/" i])';
   const CSS = `
 html.kg-hold body { visibility: hidden !important; }
 html:not(.kg-feed):not(.kg-chome):not(.kg-above) #${HOST_ID} { display: none !important; }
@@ -208,7 +258,10 @@ html.kg-f.kg-ours ytm-mobile-topbar-renderer ytm-searchbox, html.kg-f.kg-ours yt
 html.kg-f.kg-ours ytm-mobile-topbar-renderer .topbar-button-search-button, html.kg-f.kg-ours ytm-mobile-topbar-renderer button.topbar-menu-button-search,
 html.kg-f.kg-feed #frosted-glass { display: none !important; }
 [data-kg-topic] { display: none !important; }
-html.kg-f.kg-chome ytd-page-manager > ytd-browse:not([hidden]) > ytd-two-column-browse-results-renderer { display: none !important; }
+html.kg-f.kg-chome ytd-page-manager > ytd-browse:not([hidden]) > :not([data-kg-ch-header]):not(#page-header-portal-channels):not(#${HOST_ID}),
+html.kg-f.kg-chome ytm-browse > :not([data-kg-ch-header]):not(#${HOST_ID}),
+html.kg-f.kg-chome ytm-browse ytm-section-list-renderer,
+html.kg-f.kg-chome ytm-browse ytm-rich-grid-renderer { display: none !important; }
 #${HOST_ID} { display: block; width: 100%; }
 html.kg-f.kg-feed ytd-page-manager > ytd-browse:not([hidden]) > :not(#${HOST_ID}),
 html.kg-f.kg-feed ytm-browse > :not(#${HOST_ID}),
@@ -261,15 +314,8 @@ html[dark] #${NOTE_ID}, html[dark] #${COM_ID} { background: #2e2a4f; color: #f2f
     const setClass = (c, on) => de.classList.toggle(c, !!on);
 
   // ---- 2. Shorts addresses ----
-  function shortsTarget(u) {
-    const m = /^\/shorts\/([\w-]{11})/.exec(u.pathname);
-    if (m) return { kind: 'video', id: m[1], url: `/watch?v=${m[1]}` };
-    const c = /^(\/(?:@[^/]+|channel\/[\w-]+|c\/[^/]+|user\/[^/]+))\/shorts\/?$/.exec(u.pathname);
-    if (c) return { kind: 'tab', url: `${c[1]}/videos` };
-    return null;
-  }
   function leaveShorts(target) {
-    if (target.kind === 'video' && st.youtubeMode === 'curated') {
+    if (target.kind === 'video') {
       location.replace(api.runtime.getURL('pages/blocked.html?reason=shorts'));
     } else location.replace(target.url);
   }
@@ -306,6 +352,11 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
 .ch { padding: 0 12px; font-size: .9375em; color: var(--text2); overflow-wrap: anywhere; }
 .p.compact { padding: 16px 16px 8px; animation: none; }
 .p.compact form { margin: 0 auto; }
+.ch-fallback { max-width: 46em; margin: 16px auto 0; }
+.ch-nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+a.nav-btn { display: inline-flex; align-items: center; min-height: 44px; padding: .55em 1.25em; border-radius: 999px;
+  background: var(--surface); color: var(--text); border: 2px solid var(--line); text-decoration: none; font-weight: 650; }
+a.nav-btn:hover { border-color: var(--accent); }
 .state { margin: 16px 0 0; padding: 14px 16px; border-radius: 12px; background: var(--soft); }
 @keyframes kg-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes kg-fade { from { opacity: 0; } to { opacity: 1; } }
@@ -346,12 +397,24 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
       e.preventDefault();
       const q = input.value.trim();
       if (!q) { input.focus(); return; }
-      if (topicHit(q)) { toTopicPage(); return; }
+      if (topicHit(q)) { closeSearch(q); return; }
       location.assign(`/results?search_query=${encodeURIComponent(q)}`);
     });
     wrap.append(form);
     if (st.youtubeMode === 'curated') wrap.append(h('p', { class: 'note' }, t('ytCuratedNote')));
-    if (!full) { shadow.replaceChildren(css, wrap); vidsFor = ''; return; }
+    if (!full) {
+      if (panelMode === 'chome-fallback') {
+        const fb = h('div', { class: 'ch-fallback' });
+        fb.append(h('p', { class: 'state' }, t('ytChannelFallback')));
+        const nav = h('nav', { class: 'ch-nav', 'aria-label': t('ytChannelFallback') });
+        const cm = /^(\/(?:@[^/]+|channel\/[\w-]+|c\/[^/]+|user\/[^/]+))/.exec(location.pathname);
+        if (cm) nav.append(h('a', { class: 'nav-btn', href: `${cm[1]}/videos` }, t('ytChannelVideos')));
+        nav.append(h('a', { class: 'nav-btn', href: '/' }, t('ytHome')));
+        fb.append(nav);
+        wrap.append(fb);
+      }
+      shadow.replaceChildren(css, wrap); vidsFor = ''; return;
+    }
     wrap.append(h('h2', { id: 'kgv' }, t('ytVideosTitle')), h('p', { class: 'from' }, t('ytVideosFrom')));
     const grid = h('div', { id: 'kggrid', 'aria-busy': 'true' });
     const refresh = h('button', { type: 'button' }, t('ytRefresh'));
@@ -368,17 +431,20 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
 
   async function loadVideos() {
     const key = `${st.ageBand}|${st.lang}|${st.bibleAllowed}|${st.youtubeMode}`;
-    if (!known || !strings || !shadow || vidsFor === key) return;
+    if (!known || !strings || !shadow || panelMode !== 'feed' || pageKind(location.pathname) !== 'feed' || vidsFor === key) return;
     vidsFor = key;
+    const reqId = ++videoReq;
     const grid = shadow.getElementById('kggrid');
     if (!grid) { vidsFor = ''; return; }
     const res = await ask({ type: 'kg:focus:videos', ageBand: st.ageBand || undefined, lang: st.lang, limit: 24 });
-    if (!grid.isConnected || vidsFor !== key) return;
+    if (reqId !== videoReq || !grid.isConnected || vidsFor !== key || panelMode !== 'feed' || pageKind(location.pathname) !== 'feed') return;
     grid.removeAttribute('aria-busy');
     const vids = (res && Array.isArray(res.videos) ? res.videos : []).filter((v) => v && ID_RE.test(v.id) && !topicHit(`${v.title} ${v.channel || ''}`));
     if (!vids.length) {
       // The offline line only when the browser says it is offline (P2-161); feeds that do not answer are not "offline".
-      grid.replaceChildren(h('p', { class: 'state' }, t(navigator.onLine === false ? 'gridOffline' : 'gridEmpty')));
+      const lesson = h('button', { type: 'button', id: 'kglesson' }, t('gridLesson'));
+      lesson.addEventListener('click', () => ask({ type: 'kg:focus:lesson' }));
+      grid.replaceChildren(h('p', { class: 'state' }, t(navigator.onLine === false ? 'gridOffline' : 'gridEmpty')), lesson);
       if (!res) vidsFor = ''; // background not ready: try again on the next pass
       return;
     }
@@ -396,75 +462,151 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
 
   // Nothing of ours under YouTube's fixed bars (masthead, chip bar): if they reach lower than the top of our
   // panel (at scroll 0), the panel gets that much room on top.
-  let barsRO = null, barsEl = null;
+  let barsRO = null;
+  const barsObserved = typeof WeakSet === 'function' ? new WeakSet() : null;
   function clearBars() {
     if (!host || !host.isConnected) return;
     // YouTube sizes its masthead after our panel may be placed: measure again when it changes size.
-    const mc = document.getElementById('masthead-container');
-    if (mc && mc !== barsEl && typeof ResizeObserver === 'function') { barsEl = mc; (barsRO ||= new ResizeObserver(() => clearBars())).observe(mc); }
+    const barNodes = document.querySelectorAll('#masthead-container, ytd-app > #frosted-glass, #frosted-glass, ytm-mobile-topbar-renderer, header.mobile-topbar-header');
+    if (typeof ResizeObserver === 'function') {
+      barsRO ||= new ResizeObserver(() => clearBars());
+      for (const b of barNodes) {
+        if (!barsObserved || !barsObserved.has(b)) { barsObserved?.add(b); barsRO.observe(b); }
+      }
+      if (!barsObserved || !barsObserved.has(host)) { barsObserved?.add(host); barsRO.observe(host); }
+    }
     let bottom = 0;
-    for (const b of document.querySelectorAll('#masthead-container, ytd-app > #frosted-glass, #frosted-glass, ytm-mobile-topbar-renderer, header.mobile-topbar-header')) {
+    for (const b of barNodes) {
       const cs = getComputedStyle(b);
       if (cs.display === 'none' || cs.visibility === 'hidden' || (cs.position !== 'fixed' && cs.position !== 'sticky')) continue;
       const r = b.getBoundingClientRect();
       if (r.height > 0 && r.top <= 1) bottom = Math.max(bottom, r.bottom);
     }
-    // The host's top in page coordinates (its padding is inside it); fixed bars are measured at the top.
-    const want = Math.max(0, Math.ceil(bottom - (host.getBoundingClientRect().top + window.scrollY)));
-    const pad = parseFloat(host.style.paddingTop) || 0;
-    if (Math.abs(want - pad) >= 1) host.style.setProperty('padding-top', `${want}px`, 'important');
+    const cur = parseFloat(host.dataset.kgShift || '0') || 0;
+    const naturalTop = (host.getBoundingClientRect().top + window.scrollY) - cur;
+    const want = Math.max(0, Math.ceil(bottom - naturalTop));
+    if (want !== cur) {
+      host.dataset.kgShift = String(want);
+      host.style.setProperty('position', want ? 'relative' : '', 'important');
+      host.style.setProperty('top', want ? `${want}px` : '', 'important');
+      host.style.setProperty('margin-bottom', want ? `${want}px` : '', 'important');
+      host.style.removeProperty('padding-top');
+    }
   }
 
+  let chomeStart = 0, chomeFallbackTimer = null;
+  function clearChomeTimer() {
+    if (chomeFallbackTimer) { clearTimeout(chomeFallbackTimer); chomeFallbackTimer = null; }
+  }
   function placePanel(kind) {
+    for (const dup of document.querySelectorAll('#' + HOST_ID)) if (dup !== host) dup.remove();
     const target = MOBILE
       ? document.querySelector('ytm-browse') || document.querySelector('#app ytm-rich-grid-renderer')?.parentElement
-      : document.querySelector('ytd-page-manager > ytd-browse:not([hidden])');
+      : kind === 'chome'
+        ? (document.querySelector('ytd-page-manager > ytd-browse[page-subtype="channels"]:not([hidden])') || document.querySelector('ytd-page-manager > ytd-browse:not([hidden])'))
+        : document.querySelector('ytd-page-manager > ytd-browse:not([hidden])');
     if (!target) return;
-    const mode = kind === 'feed' ? 'feed' : 'compact';
+    let mode = kind === 'feed' ? 'feed' : 'compact';
+    let chHeader = null;
+    if (kind === 'chome') {
+      if (!chomeStart) chomeStart = Date.now();
+      const elapsedMs = Date.now() - chomeStart;
+      const res = pickChannelHeader([...target.children], { elapsedMs, waitMs: 1200 });
+      for (const child of target.children) {
+        if (child !== res.header) child.removeAttribute('data-kg-ch-header');
+      }
+      if (res.status === 'found' && res.header) {
+        clearChomeTimer();
+        res.header.setAttribute('data-kg-ch-header', '');
+        chHeader = res.header;
+      } else if (res.status === 'wait') {
+        if (!chomeFallbackTimer) {
+          chomeFallbackTimer = setTimeout(() => {
+            chomeFallbackTimer = null;
+            if (pageKind(location.pathname) === 'chome') placePanel('chome');
+          }, Math.max(20, 1250 - elapsedMs));
+        }
+        if (host && host.isConnected) host.remove();
+        return;
+      } else {
+        clearChomeTimer();
+        mode = 'chome-fallback';
+      }
+    }
     if (!host) { panelMode = mode; buildPanel(); } else if (panelMode !== mode) { panelMode = mode; fillPanel(); }
-    // Channel home: under the channel header and its tabs. Elsewhere: first in the page.
-    // The header element counts before it has height: it gets its height from layout,
-    // which fires no DOM change, so waiting for the height could leave our box above it.
-    const header = kind === 'chome' && !MOBILE ? [...target.children].find((c) => c.id === 'header') : null;
-    if (header) { if (header.nextElementSibling !== host) header.after(host); }
-    else if (host.parentElement !== target || target.firstElementChild !== host) target.prepend(host);
+    if (chHeader) {
+      if (chHeader.nextElementSibling !== host) chHeader.after(host);
+    } else if (host.parentElement !== target || target.firstElementChild !== host) {
+      target.prepend(host);
+    }
     host.classList.toggle('dark', de.hasAttribute('dark') || (MOBILE && matchMedia('(prefers-color-scheme: dark)').matches));
-    loadVideos();
+    if (mode === 'feed') loadVideos();
     clearBars();
   }
 
   // ---- 4. curated search (3-5) ----
   async function loadCurated() {
-    if (curated) return curated;
-    const r = await ask({ type: 'kg:focus:channels', ageBand: st.ageBand || undefined });
-    if (!r || !Array.isArray(r.channels)) return null;
-    curated = new Set();
-    for (const c of r.channels) { curated.add(c.id.toLowerCase()); if (c.handle) curated.add(c.handle.replace(/^@/, '').toLowerCase()); }
-    curatedVids = new Set(Array.isArray(r.videos) ? r.videos.filter((v) => ID_RE.test(v)) : []); // passed the screen (P2-367)
-    curatedBlocked = new Set(Array.isArray(r.blocked) ? r.blocked.filter((v) => ID_RE.test(v)) : []); // failed the screen (P2-367)
-    curatedOnly = r.screenedOnly === true; // only those videos show and play (review M2)
-    checksReady = r.checksReady === true;
-    return curated;
+    if (curated && checksReady) return curated;
+    if (curatedLoading && curatedLoading.epoch === curatedEpoch) return curatedLoading.promise;
+    const epoch = curatedEpoch;
+    const promise = (async () => {
+      const r = await ask({ type: 'kg:focus:channels', ageBand: st.ageBand || undefined });
+      if (epoch !== curatedEpoch) return null;
+      if (!r || !Array.isArray(r.channels)) return null;
+      const next = new Set();
+      for (const c of r.channels) { next.add(c.id.toLowerCase()); if (c.handle) next.add(c.handle.replace(/^@/, '').toLowerCase()); }
+      curatedVids = new Set(Array.isArray(r.videos) ? r.videos.filter((v) => ID_RE.test(v)) : []); // passed the screen (P2-367)
+      curatedBlocked = new Set(Array.isArray(r.blocked) ? r.blocked.filter((v) => ID_RE.test(v)) : []); // failed the screen (P2-367)
+      curatedOnly = r.screenedOnly === true; // only those videos show and play (review M2)
+      checksReady = r.checksReady === true;
+      curated = next;
+      return curated;
+    })();
+    const entry = { epoch, promise };
+    curatedLoading = entry;
+    try { return await promise; } finally { if (curatedLoading === entry) curatedLoading = null; }
   }
-  let noneTimer = null;
+  let noneTimer = null, emptySearch = '';
   function markResults() {
     const list = document.querySelector('ytd-search ytd-section-list-renderer > #contents') || document.querySelector('ytm-search');
     if (!list) return;
     let note = document.getElementById(NOTE_ID);
     if (!note) { note = h('p', { id: NOTE_ID, role: 'note' }); }
     if (list.firstElementChild !== note) list.prepend(note);
-    if (!curated) { loadCurated().then(() => markResults()); return; }
-    let ok = 0;
+    if (!curated) {
+      loadCurated().then(set => { if (set && de.classList.contains('kg-cur')) markResults(); });
+      return;
+    }
+    const marked = [];
     for (const item of document.querySelectorAll('ytd-search ytd-video-renderer, ytd-search yt-lockup-view-model, ytm-search ytm-video-with-context-renderer, ytm-search ytm-compact-video-renderer')) {
       const links = item.querySelectorAll('a[href^="/@"], a[href^="/channel/"]');
       let good = false;
       for (const a of links) { const k = channelKey(a.getAttribute('href')); if (k && curated.has(k)) { good = true; break; } }
       const wl = item.querySelector('a[href*="watch?v="]'), wv = wl && /[?&]v=([\w-]{11})/.exec(wl.getAttribute('href') || '');
-      if (curatedItemOk({ channelOk: good, shorts: !!item.querySelector(SHORTS_LINK), vid: wv ? wv[1] : '', allowed: curatedVids, blocked: curatedBlocked, screenedOnly: curatedOnly })) { item.setAttribute('data-kg-ok', ''); ok++; } else item.removeAttribute('data-kg-ok');
+      if (item.hasAttribute('data-kg-topic')) { item.removeAttribute('data-kg-ok'); continue; }
+      if (curatedItemOk({ channelOk: good, shorts: !!item.querySelector(SHORTS_LINK), vid: wv ? wv[1] : '', allowed: curatedVids, blocked: curatedBlocked, screenedOnly: curatedOnly })) { item.setAttribute('data-kg-ok', ''); marked.push(item); } else item.removeAttribute('data-kg-ok');
     }
-    note.textContent = t('ytCuratedNote');
-    clearTimeout(noneTimer);
-    if (!ok) noneTimer = setTimeout(() => { if (de.classList.contains('kg-cur') && !document.querySelector('[data-kg-ok]')) note.textContent = `${t('ytCuratedNote')} ${t('ytCuratedNone')}`; }, 2500);
+    // Only a video the child can see counts (P2-416): a screened video inside a shelf our rules hide ("Latest
+    // from ...") is marked but not shown, so it must not take away the way back. One style pass, after marking.
+    const ok = marked.some((e) => (typeof e.checkVisibility === 'function' ? e.checkVisibility() : e.getClientRects().length > 0));
+    // Writing the note on every observed mutation used to restart its own timer.
+    const key = st.lang + ' ' + location.href;
+    const intro = t('ytCuratedNote');
+    if (ok || emptySearch !== key) {
+      clearTimeout(noneTimer);
+      emptySearch = ok ? '' : key;
+      if (note.textContent !== intro) note.textContent = intro;
+      if (!ok) noneTimer = setTimeout(() => {
+        if (emptySearch !== key || key !== st.lang + ' ' + location.href || !de.classList.contains('kg-cur')) return;
+        noneTimer = null;
+        markResults();
+      }, 2500);
+    } else if (!noneTimer) {
+      const message = intro + ' ' + t('ytCuratedNone') + ' ';
+      if (note.textContent !== message + t('gridLabel') || !note.querySelector('a')) {
+        note.replaceChildren(message, h('a', {href:'/', style:'color:inherit;text-decoration:underline'}, t('gridLabel')));
+      }
+    }
   }
 
   // ---- 4b. A finite list. A genuine end event can refresh it with filtered follow-ups.
@@ -488,7 +630,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     sideFor = endedFor = '';
     sideRequest++;
   }
-  function currentVideo() { try { const v = new URL(location.href).searchParams.get('v'); return ID_RE.test(v || '') ? v : ''; } catch { return ''; } }
+  function currentVideo() { return singleWatchVid(location.search); }
   function placeSide() {
     const rel = MOBILE
       ? document.querySelector('ytm-item-section-renderer[section-identifier="related-items"]')
@@ -571,38 +713,60 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
   // 3-5: a watch page of a channel that is not curated goes to the block page. The player is hidden and
   // paused while we check (YouTube's data for this video, or the owner link once the page shows this video).
   let watchCheck = null, checksReady = false;
+  function pauseAllVideos(recordSet = null) {
+    for (const v of document.querySelectorAll('video')) {
+      try { if (!v.paused) { v.pause(); recordSet?.add(v); } } catch { /* closed */ }
+    }
+  }
   function videoBlock(check, canAsk) {
+    if (check.closed) return;
+    check.closed = true;
     check.done = true;
     setClass('kg-hold', true);
-    for (const v of document.querySelectorAll('video')) { try { v.pause(); } catch { /* closed */ } }
-    const suffix = canAsk ? '&video=' + check.vid : '';
+    pauseAllVideos();
+    const suffix = canAsk && ID_RE.test(check.vid) ? '&video=' + check.vid : '';
     location.replace(api.runtime.getURL('pages/blocked.html?reason=curated' + suffix));
   }
   // A parent may approve one unscreened watch ID. Never add it to suggestions,
   // search, the channel list or the set of videos which passed screening.
-  function monitorPass(check, until) {
+  function monitorPass(check, until, supervised) {
+    const interval = supervised ? 3000 : 20000;
     check.until = until;
-    const active = () => watchCheck === check && st.youtubeMode === 'curated'
+    const active = () => !check.closed && watchCheck === check && st.youtubeMode === 'curated'
       && st.focusMode !== false && location.href === check.url;
-    let timer, busy = false;
+    const canAskNow = () => Boolean(curatedOnly && checksReady && ID_RE.test(check.vid) && !curatedBlocked.has(check.vid));
+    let timer, expiry, busy = false;
     const refresh = async () => {
       if (!active() || busy) return;
-      clearTimeout(timer);
-      if (until <= Date.now()) return videoBlock(check, true);
+      clearTimeout(timer); // the expiry timer keeps running: the permission ends on time even if no answer comes
+      if (until <= Date.now()) return videoBlock(check, canAskNow());
       busy = true;
-      const r = await ask({ type: 'kg:core:video-pass', videoId: check.vid });
+      let r = await ask({ type: 'kg:core:video-pass', videoId: check.vid });
+      if (r === null && active() && until > Date.now()) {
+        await new Promise((res) => setTimeout(res, 350));
+        if (!active()) { busy = false; return; }
+        r = await ask({ type: 'kg:core:video-pass', videoId: check.vid });
+      }
       busy = false;
       if (!active()) return;
-      if (!r || !Number.isSafeInteger(r.until) || r.until <= Date.now() || until <= Date.now()) return videoBlock(check, true);
-      if (until - Date.now() > 20000) timer = setTimeout(refresh, 20000);
+      if (!r || !Number.isSafeInteger(r.until) || r.until <= Date.now() || until <= Date.now()) return videoBlock(check, canAskNow());
+      if (supervised && !r.supervised) return videoBlock(check, canAskNow());
+      until = check.until = Math.min(until, r.until);
+      scheduleCheck();
     };
     check.refresh = refresh;
-    if (until - Date.now() > 20000) timer = setTimeout(refresh, 20000);
-    setTimeout(() => { if (active()) videoBlock(check, true); }, Math.max(0, until - Date.now()));
+    function scheduleCheck() {
+      clearTimeout(expiry);
+      if (until - Date.now() > interval) timer = setTimeout(refresh, interval);
+      expiry = setTimeout(() => { if (active()) videoBlock(check, canAskNow()); }, Math.max(0, until - Date.now()));
+    }
+    scheduleCheck();
   }
   // Timers can be throttled in a hidden tab and frozen in the back/forward cache.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) watchCheck?.refresh?.(); });
   window.addEventListener('pageshow', (e) => { if (e.persisted) watchCheck?.refresh?.(); });
+  window.addEventListener('focus', () => { watchCheck?.refresh?.(); });
+  window.addEventListener('online', () => { watchCheck?.refresh?.(); });
   function dataChannel(vid) {
     try { const m = JSON.parse(de.getAttribute('data-kg-vc') || '{}'); return typeof m[vid] === 'string' ? m[vid] : null; } catch { return null; }
   }
@@ -613,37 +777,47 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
       .map((a) => channelKey(a.getAttribute('href'))).filter(Boolean);
   }
   async function curatedWatch() {
-    const vid = new URLSearchParams(location.search).get('v');
-    if (!vid || !ID_RE.test(vid)) return;
+    const vid = singleWatchVid(location.search);
+    if (!vid) {
+      videoBlock({ vid: '', url: location.href, start: Date.now(), done: false, paused: new Set() }, false);
+      return;
+    }
     if (!watchCheck || watchCheck.vid !== vid || watchCheck.url !== location.href) {
       watchCheck = { vid, url: location.href, start: Date.now(), done: false, paused: new Set() };
     }
     if (watchCheck.done) {
-      if (watchCheck.until && watchCheck.until <= Date.now()) videoBlock(watchCheck, true);
+      if (watchCheck.until && watchCheck.until <= Date.now()) videoBlock(watchCheck, curatedOnly && checksReady && !curatedBlocked.has(vid));
       return;
     }
     const check = watchCheck;
     setClass('kg-hold', true);
-    for (const v of document.querySelectorAll('video')) { try { if (!v.paused) { v.pause(); watchCheck.paused.add(v); } } catch { /* fine */ } }
+    pauseAllVideos(watchCheck.paused);
     const set = await loadCurated();
-    if (!set || watchCheck !== check) { setTimeout(schedule, 300); return; }
+    if (watchCheck !== check || check.url !== location.href) return;
+    if (!set) {
+      if (Date.now() - check.start > 10000) return videoBlock(check, false);
+      clearTimeout(check.retryTimer);
+      check.retryTimer = setTimeout(schedule, 300);
+      return;
+    }
     if (check.pending || check.done) return;
     const verdict = curatedWatchVerdict({ vid, allowed: curatedVids, blocked: curatedBlocked, screenedOnly: curatedOnly,
       byChannel: () => curatedVerdict({ curated: set, dataCh: dataChannel(vid), domKeys: MOBILE ? [] : domChannelKeys(vid), elapsedMs: Date.now() - watchCheck.start }) });
-    const canAsk = verdict === 'block' && curatedOnly && checksReady && !curatedBlocked.has(vid);
+    const effectiveVerdict = !checksReady ? 'block' : verdict;
+    const canAsk = effectiveVerdict === 'block' && curatedOnly && checksReady && !curatedBlocked.has(vid);
     if (canAsk) {
       check.pending = true;
       const r = await ask({ type: 'kg:core:video-pass', videoId: vid });
       if (check !== watchCheck || check.url !== location.href) return;
       check.pending = false;
-      if (Number.isSafeInteger(r?.until) && r.until > Date.now()) monitorPass(check, r.until);
+      if (Number.isSafeInteger(r?.until) && r.until > Date.now()) monitorPass(check, r.until, r.supervised);
     }
-    if (verdict === 'ok' || check.until > Date.now()) {
+    if (effectiveVerdict === 'ok' || check.until > Date.now()) {
       watchCheck.done = true; setClass('kg-hold', false);
       for (const v of watchCheck.paused) { try { v.play().catch(() => {}); } catch { /* fine */ } }
     }
-    else if (verdict === 'block') videoBlock(check, canAsk);
-    else setTimeout(schedule, 300);
+    else if (effectiveVerdict === 'block') videoBlock(check, canAsk);
+    else { clearTimeout(check.retryTimer); check.retryTimer = setTimeout(schedule, 300); }
   }
 
   // Text-only Shorts entries (localized nav and chips) that CSS cannot match.
@@ -663,6 +837,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     de.setAttribute('data-kg-focus', on ? 'on' : 'off');
     const p = location.pathname;
     const kind = on ? pageKind(p) : null;
+    if (kind !== 'chome') { chomeStart = 0; clearChomeTimer(); }
     const feed = kind === 'feed';
     setClass('kg-feed', feed);
     setClass('kg-chome', kind === 'chome');
@@ -671,9 +846,18 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     setClass('kg-watch', /^\/watch/.test(p));
     setClass('kg-nocom', on && st.kids);
     setClass('kg-cur', on && st.youtubeMode === 'curated' && /^\/results/.test(p));
+    if (!de.classList.contains('kg-cur')) { clearTimeout(noneTimer); emptySearch = ''; }
     const sh = shortsTarget(location);
     if (sh) {
-      if (known) leaveShorts(sh); else setClass('kg-hold', true);
+      setClass('kg-hold', true);
+      pauseAllVideos();
+      leaveShorts(sh);
+      return;
+    }
+    if (!known) {
+      if (/^\/(watch|live)(?:\/|$)/.test(p)) { setClass('kg-hold', true); pauseAllVideos(); }
+      if (kind) placePanel(kind);
+      sweepShortsText();
       return;
     }
     if (!on || !/^\/watch/.test(p)) dropSide();
@@ -684,7 +868,7 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (kind) placePanel(kind);
     if (de.classList.contains('kg-cur')) markResults();
     if (/^\/watch/.test(p)) watchPage();
-    if (curatedWatchPage && known) curatedWatch();
+    if (curatedWatchPage) curatedWatch();
     sweepShortsText();
   }
 
@@ -692,13 +876,13 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
   const schedule = () => { if (pending) return; pending = true; setTimeout(() => { pending = false; try { route(); } catch { /* keep YouTube usable */ } }, 200); };
   const onUrl = () => { if (location.href !== lastUrl) { lastUrl = location.href; try { route(); } catch { /* ignore */ } } };
 
-  // Links to Shorts open as normal videos (or the block page, for 3-5) before YouTube's router sees the click.
+  // Intercept Shorts before YouTube's router sees the click.
   document.addEventListener('click', (e) => {
     if (e.button !== 0) return; // Shorts links at every setting (P2-294)
     const a = e.target && e.target.closest && e.target.closest('a[href]');
     if (!a) return;
     let u; try { u = new URL(a.href, location.href); } catch { return; }
-    if (!/(^|\.)youtube\.com$/.test(u.hostname)) return;
+    if (!/(^|\.)youtube(?:-nocookie)?\.com$/.test(u.hostname)) return;
     const sh = shortsTarget(u);
     if (!sh) return;
     e.preventDefault(); e.stopImmediatePropagation();
@@ -722,15 +906,17 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     (ev === 'popstate' ? window : document).addEventListener(ev, () => { lastUrl = ''; onUrl(); schedule(); }, true);
   }
   setInterval(onUrl, 400);
+  window.addEventListener('pageshow', () => { lastUrl = ''; onUrl(); });
   new MutationObserver(schedule).observe(de, { childList: true, subtree: true });
 
   // ---- 7. settings ----
   const applyState = (s, fromStore) => {
     if (s && typeof s === 'object') {
-      const bandChanged = s.ageBand !== st.ageBand || s.youtubeMode !== st.youtubeMode || s.bibleAllowed !== st.bibleAllowed;
-      const langChanged = s.lang !== st.lang;
-      st = { ...st, ...s };
-      if (bandChanged || langChanged) { curated = null; watchCheck = null; vidsFor = ''; dropSide(); }
+      const next = { ...st, ...s };
+      const bandChanged = next.ageBand !== st.ageBand || next.youtubeMode !== st.youtubeMode || Boolean(next.bibleAllowed) !== Boolean(st.bibleAllowed);
+      const langChanged = next.lang !== st.lang;
+      st = next;
+      if (bandChanged || langChanged) { curatedEpoch++; curated = null; checksReady = false; watchCheck = null; vidsFor = ''; dropSide(); }
       if (langChanged || !strings) loadStrings();
       else if (bandChanged && shadow) fillPanel();
     }
@@ -739,7 +925,9 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     onUrl();
   };
   async function loadStrings() {
+    const reqId = ++stringsReq;
     const r = await ask({ type: 'kg:focus:i18n', lang: st.lang });
+    if (reqId !== stringsReq) return;
     if (r && r.strings) { strings = r.strings; if (shadow) fillPanel(); schedule(); const n = document.getElementById(COM_ID); if (n) n.textContent = t('ytCommentsOff'); }
   }
   api.storage.local.get('kg.b.focus').then(async (r) => {
@@ -752,8 +940,23 @@ img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fi
     if (c['kg.topics']) { loadTopics(c['kg.topics'].newValue); lastUrl = ''; onUrl(); }
     if (c['kg.b.focus']) applyState(c['kg.b.focus'].newValue, true);
   });
+  api.runtime.onMessage?.addListener((m) => {
+    if (m && m.type === 'kg:core:config-changed' && m.config && typeof m.config === 'object') {
+      const c = m.config, b = c.band || {};
+      applyState({
+        focusMode: c.focusMode !== false,
+        ageBand: c.ageBand,
+        youtubeMode: b.youtubeMode || 'focus',
+        kids: Number.isFinite(b.minAge) ? b.minAge < 13 : true,
+        lang: c.lang || 'en',
+      }, true);
+    }
+  });
   api.storage.local.get('kg.topics').then((r) => { loadTopics(r && r['kg.topics']); lastUrl = ''; onUrl(); }).catch(() => {});
   window.addEventListener('resize', () => { if (host && host.isConnected) clearBars(); });
+  document.addEventListener('DOMContentLoaded', () => { if (host && host.isConnected) clearBars(); });
+  window.addEventListener('load', () => { if (host && host.isConnected) clearBars(); });
+  try { document.fonts?.ready?.then(() => { if (host && host.isConnected) clearBars(); }); } catch { /* fonts API unavailable */ }
 
 
   onUrl();

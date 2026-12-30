@@ -44,6 +44,8 @@ func dataDir() string {
 
 const adminHint = "Please run this as an administrator."
 
+const canResetPin = false
+
 func checkAccounts(s string) (string, error) { return s, nil }
 
 const defaultXPIPath = ""

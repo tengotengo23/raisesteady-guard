@@ -12,6 +12,7 @@ func TestVideoRequestSingleAccountAndExpiry(t *testing.T) {
 	r := newRig(t)
 	const one = "A0bc-def_G1"
 	const two = "A0bc-def_G2"
+	const three = "A0bc-def_G3"
 	send := func(id string) {
 		t.Helper()
 		w := r.do(req{method: "POST", path: "/v1/request", token: tokA, body: `{"kind":"video","videoId":"` + id + `","note":"for school"}`})
@@ -82,7 +83,12 @@ func TestVideoRequestSingleAccountAndExpiry(t *testing.T) {
 	if !strings.Contains(answer("0", one, "revoke-video"), "ok=req_done") || state(tokA).VideoPass != nil {
 		t.Fatal("revoke failed")
 	}
-	send(one)
+	// P2-418: "End video permission" holds until tomorrow, so the same video cannot be asked for again today;
+	// the second grant uses another video. (Before P2-418 this asked for one again and granted it.)
+	if w := r.do(req{method: "POST", path: "/v1/request", token: tokA, body: `{"kind":"video","videoId":"` + one + `"}`}); !strings.Contains(w.Body.String(), `"refused":"revoked"`) || len(r.s.Store.Requests(kidA)) != 0 {
+		t.Fatalf("a revoked video came back the same day: %s", w.Body)
+	}
+	send(three)
 	if !strings.Contains(answer("0", r.s.Store.Requests(kidA)[0].ID, "video15"), "ok=req_done") {
 		t.Fatal("second grant failed")
 	}

@@ -34,6 +34,7 @@ func TestServeForE2E(t *testing.T) {
 		shift = 0
 	}
 	r.s.Now = func() time.Time { return time.Now().AddDate(0, 0, shift) }
+	r.s.Access = &AccessGate{Read: func() (Console, bool) { return Console{SID: kidA, ID: 1, Logon: 1, Last: r.s.Now()}, true }}
 	r.s.Store.Now = r.s.Now
 	r.s.Lock.Now = r.s.Now
 	now := r.s.Now()
@@ -43,7 +44,9 @@ func TestServeForE2E(t *testing.T) {
 		s.Band = b.ID
 		s.BrowseMin, s.VideoMin = 720, 720
 		s.Bedtime.Start, s.Bedtime.End = hm(now.Add(6*time.Hour)), hm(now.Add(7*time.Hour))
-		s.Block = []string{"blocked.kgtest.example"}
+		// games: "Allow the whole site until" (P2-416) and "Allow this page once"; arcade: a site allowed for a while
+		// while the agent is out of reach, and a browser restart (P2-418).
+		s.Block = []string{"blocked.kgtest.example", "games.kgtest.example", "arcade.kgtest.example"}
 	})
 	if windDown {
 		r.setSettings(0, func(s *core.Settings) { s.BrowseMin = 5 })

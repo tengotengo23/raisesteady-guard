@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RaiseSteady Guard</title>
+<link rel="stylesheet" href="/parent/app.css">
+<link rel="stylesheet" href="/offline/offline.css">
+<script type="module" src="/offline/screen.js"></script>
+</head>
+<body data-grant="{{.Grant}}" data-state="{{.State}}" data-cats="{{.Cats}}" translate="no">
+<header class="top"><div class="wrap top-row">
+<div class="brand"><svg aria-hidden="true" viewBox="0 0 42 46"><path fill="#282858" d="M21 1 40 8V22Q40 35 21 45Q2 35 2 22V8Z"/><path fill="#75c5a8" d="M9 14Q17 12 20 17V31Q16 27 9 28Z"/><path fill="#fedb71" d="M33 14Q25 12 22 17V31Q26 27 33 28Z"/></svg>RaiseSteady Guard</div>
+{{if .Grant}}<button class="btn ghost" id="end" data-t="end"></button>{{else}}<span data-t="parent"></span>{{end}}
+</div></header>
+<main class="wrap">
+{{if .Grant}}
+<div class="line"><strong data-t="label"></strong><span id="left"></span></div>
+<h1 data-t="title"></h1>
+<details id="help"><summary data-t="help"></summary><p>{{.Help}}</p></details>
+<div id="lesson" hidden>
+<p data-t="intro"></p>
+<section class="card">
+<label for="query" data-t="question"></label>
+<textarea id="query" rows="2" spellcheck="false" autocorrect="off" autocomplete="off" autocapitalize="off" maxlength="160"></textarea>
+<div class="line"><button class="btn" id="ask" data-t="ask" disabled></button>
+<button class="btn ghost" id="stop" data-t="cancel" hidden></button></div>
+<p class="fine" data-t="privacy"></p>
+</section></div>
+{{else}}
+<h1 data-t="manage"></h1><p data-t="scope"></p>
+<section class="card">
+<h2>Qwen3 Embedding · 0.6B</h2>
+<p data-t="description"></p>
+<code id="filename"></code>
+<input hidden type="file" id="file" accept=".gguf">
+<div class="line">
+<button class="btn" id="install" data-t="install" disabled></button>
+<button class="btn ghost" id="remove" data-t="remove" hidden></button>
+</div>
+<div id="confirm" hidden>
+<p data-t="confirm"></p><div class="line"><button class="btn" id="yes" data-t="yes"></button>
+<button class="btn ghost" id="cancel" data-t="cancel"></button></div></div>
+<progress id="progress" max="1" hidden></progress>
+{{end}}
+<div role="status" id="result" tabindex="-1" aria-live="polite" aria-atomic="true"></div>
+{{if .Grant}}
+<section id="tips" hidden>
+<div class="line"><h2 data-t="examples"></h2><button class="btn ghost" id="more" aria-expanded="false" data-t="more"></button></div>
+<div class="grid" id="picks"></div>
+</section>
+{{else}}
+<p class="fine" data-t="storageInfo"></p></section>
+<div class="line"><a href="/parent?lang={{.Lang}}#tutor-h" class="btn ghost" data-t="back"></a></div>
+<details><summary data-t="notice"></summary>
+<a href="/offline/apache.txt" target="_blank" rel="noopener">Qwen3 Embedding · lm-kit Q4_K_M · Apache 2.0</a><br>
+<a href="/offline/wllama.txt" target="_blank" rel="noopener">wllama 2.3.7 · MIT</a> ·
+<a href="/offline/llama.txt" target="_blank" rel="noopener">llama.cpp · MIT</a></details>
+{{end}}
+</main></body></html>

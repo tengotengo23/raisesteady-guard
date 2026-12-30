@@ -2,30 +2,44 @@
 #learnCards {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 18px;
 }
 .learn-card {
-  flex: 1 1 calc(25% - 10px);
-  min-width:min(100%, 12rem);
-  display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
-  padding: 14px; border: 1px solid var(--kg-line); border-radius: var(--kg-radius);
+  flex: 1 1 calc(33.333% - 12px);
+  min-width: min(100%, 16.5rem);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto 1fr auto;
+  align-items: center; gap: 8px 12px;
+  padding: clamp(16px, 2vw, 21px); border: var(--kg-stroke); border-radius: var(--kg-radius);
+  box-shadow: var(--kg-shadow);
   background: var(--kg-surface); color: var(--kg-text); cursor: pointer;
   font: inherit; line-height: 1.3; text-decoration: none; text-align: start; overflow-wrap: anywhere;
 }
-.learn-card:hover { border-color: var(--kg-accent); box-shadow: var(--kg-shadow); }
+.learn-card::after {
+  content: ""; grid-area: 1 / 3; width: 9px; height: 9px; margin-inline: 4px;
+  border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg);
+}
+.learn-card:hover { background: var(--kg-tint); }
+.learn-card:active { box-shadow: var(--kg-shadow-s); }
+@media (prefers-reduced-motion: no-preference) {
+  .learn-card { transition: transform 140ms var(--kg-ease); }
+  .learn-card:hover { transform: translateY(-2px); }
+  .learn-card:active { transform: translate(2px, 2px); }
+}
 .learn-card svg {
-  width: 40px; height: 40px; padding: 8px; border-radius: var(--kg-radius-s);
+  width: 42px; height: 42px; padding: 8px; border-radius: 50%; border: 1.5px solid var(--kg-navy);
   background: var(--kg-mint-light); stroke: var(--kg-navy); stroke-width: 1.8;
   stroke-linecap: round; stroke-linejoin: round; fill: none;
 }
 .learn-card[data-activity="math"] svg, .learn-card[data-activity="quiz"] svg { background: var(--kg-lavender); }
-.learn-card[data-activity="story"] svg, .learn-card[data-activity="bible"] svg { background: var(--kg-yellow); }
-.learn-card span, .learn-card small { font-size: var(--kg-size-s); color: var(--kg-text-2); }
-.learn-card small { margin-top: auto; }
+.learn-card:is([data-activity="story"], [data-activity="bible"], [data-activity="think"]) svg { background: var(--kg-yellow); }
+.learn-card[data-activity="shop"] svg { background: color-mix(in srgb, var(--kg-coral) 50%, var(--kg-card)); }
+.learn-card span { font-size: var(--kg-size-s); font-weight: 650; }
+.learn-card strong { grid-column: 1 / -1; font-size: 1.27rem; letter-spacing: -.015em; line-height: 1.3; align-self: start; margin-top: 7px; }
+.learn-card small { grid-column: 1 / -1; font-size: var(--kg-size-s); color: var(--kg-text-2); }
 #lesson {
   width: min(36rem, 100% - 24px); max-width: none; max-height: calc(100% - 24px);
   background: var(--kg-surface); color: var(--kg-text); overflow-wrap: anywhere;
-  border: 1px solid var(--kg-line); border-radius: var(--kg-radius);
+  border: var(--kg-stroke); border-radius: var(--kg-radius);
   box-shadow: var(--kg-shadow); padding: clamp(14px, 4vw, 26px);
 }
 #lesson::backdrop { background: color-mix(in srgb, var(--kg-ink) 58%, transparent); }
@@ -53,9 +67,35 @@
 #mathForm .kg-row { margin-top: 6px; }
 #mathAnswer { flex: 1 1 5em; min-width: 0; }
 #mathFeedback { margin-top: var(--kg-gap); font-weight: 550; }
+/* Which cup cools faster? (P2-416): the table carries the numbers; the chart only shows the shape. */
+#coolPhase { font-weight: 650; color: var(--kg-accent); }
+#coolPredict legend, #coolClaims legend { margin-bottom: 8px; font-weight: 650; }
+.cool-table { width: 100%; border-collapse: collapse; margin-block: 12px 8px; font-variant-numeric: tabular-nums; }
+.cool-table caption { caption-side: bottom; text-align: start; padding-top: 6px; font-size: var(--kg-size-s); color: var(--kg-text-2); }
+.cool-table th, .cool-table td { padding: 6px 8px; border-bottom: 1px solid var(--kg-line); text-align: end; }
+.cool-table thead th { vertical-align: bottom; font-size: var(--kg-size-s); }
+.cool-table th:first-child { text-align: start; }
+.cool-table { overflow-wrap: break-word; } /* never break a word that fits its column */
+#coolChart { display: block; width: 100%; max-height: 11rem; background: var(--kg-bg); border-radius: var(--kg-radius-s); margin-top: 10px; }
+.cool-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--kg-size-s); color: var(--kg-text-2); margin: 6px 0 0; }
+.cool-key i { display: inline-block; width: 1.8em; margin-inline-end: 6px; vertical-align: middle; border-top: 3px solid var(--kg-accent); }
+.cool-key i.cool-dashed { border-top: 3px dashed var(--kg-text-2); }
+#coolForm { margin-top: var(--kg-gap); }
+#coolForm .kg-row { margin-top: 6px; }
+#coolAnswer { flex: 1 1 5em; min-width: 0; }
+.cool-claims { display: grid; gap: 8px; }
+.cool-claims .kg-btn { text-align: start; white-space: normal; justify-content: start; }
+#coolFeedback { margin-top: var(--kg-gap); font-weight: 550; }
+#coolNext, #coolAgain { margin-top: 4px; }
 @media (max-width: 24rem) {
-  .learn-card { display: grid; grid-template-columns: 40px 1fr; gap: 4px 12px; }
-  .learn-card svg { grid-row: 1 / span 3; align-self: center; }
+  .learn-card { gap: 6px 10px; }
+  .learn-card strong { font-size: 1.12rem; margin-top: 3px; }
+  .cool-table th, .cool-table td { padding-inline: 8px 0; }
+  .cool-table th:first-child { padding-inline-start: 0; }
+  /* the name of a row stands above its two numbers, so that long words stay whole */
+  #leverTable tr { display: grid; grid-template-columns: 1fr 1fr; }
+  #leverTable thead td { display: none; }
+  #leverTable tbody th { grid-column: 1 / -1; padding-bottom: 0; border-bottom: 0; }
 }
 #bookPlayer, #bookFile, #bookPin { width:100%; min-width:0; max-width:100%; margin-block:10px; }
 #bookName { font-weight:650; overflow-wrap:anywhere; }
@@ -65,3 +105,53 @@
 .task-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7em),1fr)); gap:10px; margin-block:12px; }
 .task-fields label { display:grid; align-content:end; overflow-wrap:anywhere; }
 .task-fields input { min-width:0; max-width:100%; }
+
+.learn-card[data-activity="study"] {background:var(--kg-mint-light);color:var(--kg-navy)}
+.learn-card[data-activity="study"] svg{background:var(--kg-yellow)}
+.learn-card[data-activity="study"] span,.learn-card[data-activity="study"] small{color:var(--kg-navy)}
+.study-head,.study-nav{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.study-head {font-size:0.9rem;font-weight:650}
+#study{font-size:1rem}
+#study .kg-small,#studyMode{font-size:.9rem;line-height:1.4}
+#study .kg-btn,#study select{font-size:1rem;min-height:44px}
+#study .study-nav{display:grid;grid-template-columns:minmax(0,1fr) auto}
+#study .study-nav select{min-width:0;width:100%}
+#study .study-nav button{max-width:10rem;white-space:normal}
+@media (max-width:420px){#study .study-nav{grid-template-columns:1fr}#study .study-nav button{max-width:none}}
+.study-nav select {flex:1;min-width:min(10rem,100%)}
+#studyMode{margin-block:.4rem;color:var(--kg-text-2);font-weight:600}
+#studyQuota{font-variant-numeric:tabular-nums}
+#studyStarter,.from-coach,.from-child{display:block;font:inherit;line-height:1.5;text-align:start;border:0;border-radius:16px;padding:12px 15px;background:var(--kg-mint-light);color:var(--kg-navy);overflow-wrap:anywhere;max-width:92%;margin:10px 0}
+#studyStarter{cursor:pointer;margin-top:16px}
+#studyStarter:hover{text-decoration:underline}
+#studyMessages{max-height:32vh;overflow-y:auto;overscroll-behavior:contain}
+.from-coach{border-bottom-left-radius:3px}
+.from-child{margin-inline-start:auto;border-bottom-right-radius:3px;background:var(--kg-lavender)}
+#studyInput{max-width:100%;width:100%;resize:vertical;min-height:4.5em;margin:8px 0;font:inherit}
+#studyForm{margin-top:12px}
+#studyForm button{width:100%}
+
+#readAloud { margin-bottom: 10px; }
+#lessonPrivacy { margin: var(--kg-gap) 0 0; }
+/* Think it through: answers are full-width buttons that wrap, so long Georgian and Russian lines stay readable. */
+.think-options { display: grid; gap: 8px; margin-block: 10px; }
+.think-options button { white-space: normal; text-align: start; justify-content: start; height: auto; min-height: var(--kg-tap); line-height: 1.35; }
+.think-options button[aria-disabled="true"] { opacity: .6; cursor: default; }
+.think-options button[aria-pressed="true"] { opacity: 1; border-color: var(--kg-accent); border-width: 2px; }
+#thinkSubjects { flex-wrap: wrap; margin-bottom: 10px; }
+#thinkSubjects button[aria-pressed="true"] { border-color: var(--kg-accent); border-width: 2px; font-weight: 700; }
+#thinkPhase { font-weight: 650; color: var(--kg-accent); }
+#thinkQuestion { font-weight: 650; }
+#leverAlone { margin-top: var(--kg-gap); }
+#leverAlone .kg-row { margin-top: 6px; }
+#leverFeedback { margin-top: var(--kg-gap); font-weight: 550; }
+.lever-sum { white-space: nowrap; }
+#leverAnswer { flex: 1 1 5em; min-width: 0; }
+#learnNotice { margin-top: 12px; }
+.learn-card[data-offline="1"] { border-style: dashed; opacity: 0.85; }
+.lever-steps { margin: 0 0 12px; }
+.lever-steps .kg-btn { flex: 1 1 auto; }
+#leverTry { margin-top: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  .learn-card, #leverBeam { transition: none; }
+}

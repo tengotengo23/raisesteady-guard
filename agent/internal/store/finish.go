@@ -18,7 +18,8 @@ type Finish struct {
 	Short bool  `json:"short,omitempty"`
 }
 
-func finishCutoff(a core.Account, now time.Time) time.Time {
+// FinishCutoff bounds short time grants and supervised viewing alike.
+func FinishCutoff(a core.Account, now time.Time) time.Time {
 	year, month, day := now.Date()
 	end := time.Date(year, month, day+1, 0, 0, 0, 0, now.Location())
 	bed := a.NightBedtime(now.Weekday())
@@ -45,7 +46,7 @@ func (d Day) Finish(a core.Account, now time.Time) *Finish {
 	}
 	if d.FinishUntil > now.UnixMilli() {
 		if !d.FinishByChild || a.FinishSelf {
-			f.Until = min(d.FinishUntil, finishCutoff(a, now).UnixMilli())
+			f.Until = min(d.FinishUntil, FinishCutoff(a, now).UnixMilli())
 		}
 		return f
 	}
@@ -55,7 +56,7 @@ func (d Day) Finish(a core.Account, now time.Time) *Finish {
 	browse, video := a.LimitsOn(now)
 	if (browse > 0 && d.BrowseSec >= (browse+d.ExtraMin)*60) || (video > 0 && d.VideoSec >= (video+d.ExtraMin)*60) {
 		f.Next = finishSteps[d.FinishStep]
-		f.Short = finishCutoff(a, now).Before(now.Add(time.Duration(f.Next) * time.Minute))
+		f.Short = FinishCutoff(a, now).Before(now.Add(time.Duration(f.Next) * time.Minute))
 	}
 	return f
 }
@@ -90,7 +91,7 @@ func (s *Store) StartFinish(a core.Account, day string, minutes int, self bool, 
 	}
 	d.FinishStep++
 	d.FinishByChild = self
-	d.FinishUntil = min(now.Add(time.Duration(minutes)*time.Minute).UnixMilli(), finishCutoff(a, now).UnixMilli())
+	d.FinishUntil = min(now.Add(time.Duration(minutes)*time.Minute).UnixMilli(), FinishCutoff(a, now).UnixMilli())
 	s.dirty = true
 	if err := s.saveLocked(); err != nil {
 		*d = before

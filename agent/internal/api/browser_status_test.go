@@ -1,6 +1,7 @@
 package api
 
 import (
+	"html"
 	"strings"
 	"testing"
 	"time"
@@ -61,9 +62,10 @@ func TestBrowserDetailsRequireParentSession(t *testing.T) {
 		}
 	}
 	contact.ExtensionVersion = "0.5.0"
+	contact.LastContact = "2026-12-22 10:04 +04:00"
 	page := b.send("GET", "/parent?lang=en", nil, "").Body.String()
 	if strings.Contains(page, warning) || !strings.Contains(page, "Extension 0.5.0 · matches Guard") ||
-		!strings.Contains(page, "extension seen 2 min ago") {
+		!strings.Contains(html.UnescapeString(page), "extension seen 2 min ago (2026-12-22 10:04 +04:00)") {
 		t.Error("lost exact match with desktop build metadata or lost recent contact time")
 	}
 }
@@ -80,6 +82,8 @@ func TestBrowserWarnings(t *testing.T) {
 		{"set", "0.5.0", "0.5.0", 19, "last seen 19 min ago"},
 		{"set", "0.4.3", "0.5.0", 35, "Versions differ"},
 		{"set", "", "0.5.0", 0, "Open this browser"},
+		{"waiting", "", "0.5.0", 0, "Open this browser"},
+		{"closed", "", "0.5.0", 0, "supported installation"},
 	} {
 		b := BrowserStatus{Name: "Chrome", State: tt.state, ExtensionVersion: tt.version, AgoMin: tt.ago}
 		v, ok := browserRow(b, tt.desktop, "en")

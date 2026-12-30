@@ -18,7 +18,7 @@ const browser = await puppeteer.launch({
   browser: kind === 'firefox' ? 'firefox' : 'chrome',
   executablePath: exe || undefined,
   headless: true,
-  args: kind === 'firefox' ? [] : ['--no-sandbox'],
+  args: [],
 });
 const fails = [];
 try {
@@ -36,7 +36,6 @@ try {
       await sleep(500);
     }
   }
-  const text = async () => (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ').slice(0, 120);
   const submit = (action) => Promise.all([
     page.waitForNavigation({ waitUntil: 'load' }),
     page.click(`form[action="${action}"] button[type=submit]`),
@@ -44,12 +43,12 @@ try {
   await page.type('#pin', PIN);
   await submit('/parent/login');
   if (!(await page.$('form[action="/parent/logout"]'))) {
-    fails.push('login: ' + (await text()));
+    fails.push('login');
   } else {
     await submit('/parent/save');
-    if (!page.url().includes('ok=saved')) fails.push('save: ' + (await text()));
+    if (!page.url().includes('ok=saved')) fails.push('save');
     await submit('/parent/logout');
-    if (!(await page.$('#pin'))) fails.push('logout: ' + (await text()));
+    if (!(await page.$('#pin'))) fails.push('logout');
   }
   console.log(kind, await browser.version(), '· POSTs:', posts.join(', ') || 'none seen');
 } finally {

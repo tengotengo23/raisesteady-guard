@@ -7,7 +7,9 @@
 // version must be strictly newer; the download must come from the project's
 // release folder over https; its size must be within 1.5 times the declared
 // size and under 64 MB; its SHA-256 must match. Anything else is ignored, the
-// running version stays, and one line goes to the log.
+// running version stays, and one line goes to the log. Only when the package
+// list calls the installation of the running version unfinished, after a power
+// cut, is the same version installed once more, under the same rules.
 //
 // Privacy: every request is a plain GET with the User-Agent
 // "RaiseSteadyGuard": no cookies, no query string, no identifiers.
@@ -74,6 +76,7 @@ const (
 	Jitter     = 30 * time.Minute // random extra wait
 	PendingFor = 30 * time.Minute // time an install has to finish
 	startDelay = 2 * time.Minute  // first check after the service starts
+	tries      = 3                // to reach the server, startDelay apart, in one check
 )
 
 // backoff is the wait after the 1st, 2nd and 3rd (or later) failure in a row.
@@ -133,6 +136,7 @@ type Updater struct {
 	sleep   func(context.Context, time.Duration) bool
 	target  func() (key, kind string, err error)
 	install func(ctx context.Context, kind, file string) error
+	listed  func(kind, version string) bool // false: the package list calls it unfinished
 	client  *http.Client
 	dlLimit time.Duration
 
@@ -152,10 +156,18 @@ func New(dir, version string, logf func(string, ...any)) *Updater {
 		sleep:   sleepCtx,
 		target:  platformTarget,
 		install: platformInstall,
+		listed:  platformListed,
 		client:  newClient(nil),
 		dlLimit: downloadTimeout,
 	}
-	_ = core.LoadJSON(u.statePath(), &u.st)
+	if st, copyUsed, err := core.LoadKept[State](u.statePath()); err == nil {
+		u.st = st
+		if copyUsed {
+			u.logf("update: using the saved copy of the update record")
+		}
+	} else if kept, e := core.LoadCopy[State](u.statePath()); e == nil {
+		u.st = kept
+	}
 	return u
 }
 
@@ -212,25 +224,48 @@ func (u *Updater) Status() Status {
 }
 
 func (u *Updater) save() {
-	if err := core.SaveJSON(u.statePath(), u.st); err != nil {
+	if err := core.SaveKept(u.statePath(), u.st); err != nil {
 		u.logf("update: cannot save state: %v", err)
 	}
+}
+
+var errCutShort = errors.New("the last installation was cut short; it has to run once more")
+
+// cutShort reports whether the package list calls the installation of this
+// version unfinished. A power cut in an update can leave the new program
+// running that way, and then apt refuses every other package on the computer.
+func (u *Updater) cutShort() bool {
+	_, kind, err := u.target()
+	return err == nil && !u.listed(kind, u.version)
 }
 
 // settle records the result of an install started by an earlier run: done when
 // this program is the pending version, failed when the time ran out.
 func (u *Updater) settle() {
+	cut := u.arrived() && u.cutShort()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if u.st.Pending == "" {
 		return
 	}
 	now := u.now()
+	if u.st.PendingAt.After(now) { // the clock was ahead then: count from now
+		u.st.PendingAt = now
+		u.save()
+	}
 	switch {
 	case sameVersion(u.st.Pending, u.version):
 		u.logf("update: now running version %s", u.version)
 		u.st.Pending, u.st.PendingAt = "", time.Time{}
-		u.st.LastUpdate, u.st.LastCheck = now, now
+		u.st.LastUpdate = now
+		if cut {
+			if u.st.LastErr != errCutShort.Error() {
+				u.st.Failures = 0 // earlier ones are over: the new version did arrive
+			}
+			u.failLocked(errCutShort)
+			return
+		}
+		u.st.LastCheck = now
 		u.st.Failures, u.st.LastErr = 0, ""
 		u.st.NextTry = now.Add(Every + u.jitter())
 		u.save()
@@ -251,18 +286,37 @@ func (u *Updater) failLocked(err error) {
 	u.save()
 }
 
-// wait returns how long to wait before the next check.
+// until returns the time left until t. No wait is longer than the last
+// back-off: a later t was written while the clock was ahead and is over.
+func (u *Updater) until(t time.Time) time.Duration {
+	d := t.Sub(u.now())
+	if d > backoff[len(backoff)-1] {
+		return 0
+	}
+	return d
+}
+
+// arrived reports whether this program is the version being installed.
+func (u *Updater) arrived() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.st.Pending != "" && sameVersion(u.st.Pending, u.version)
+}
+
+// wait returns how long to wait before the next check. After a start the
+// network needs a moment, also when the next try is long over.
 func (u *Updater) wait(first bool) time.Duration {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	now := u.now()
-	if u.st.Pending != "" {
-		return u.st.PendingAt.Add(PendingFor).Sub(now)
-	}
-	if first && u.st.Failures == 0 {
+	switch v := u.st.Pending; {
+	case v != "" && !sameVersion(v, u.version):
+		return u.until(u.st.PendingAt.Add(PendingFor))
+	case v != "", first && u.st.Failures == 0:
 		return startDelay
+	case first:
+		return max(startDelay, u.until(u.st.NextTry))
 	}
-	return u.st.NextTry.Sub(now)
+	return u.until(u.st.NextTry)
 }
 
 // Run checks at start and then every 6 hours plus up to 30 minutes, waiting
@@ -272,18 +326,18 @@ func (u *Updater) Run(ctx context.Context) {
 		u.logf("update: version %q is not a release; updates are off for this build", u.version)
 		return
 	}
-	first := true
-	for {
+	// A new version is recorded after its first wait, not at once: the setup
+	// watches it for a moment and brings the old one back when it does not
+	// stay up. The old one must then find the update unfinished, or it would
+	// try again two minutes after every start.
+	if !u.arrived() {
 		u.settle()
-		if !u.sleep(ctx, u.wait(first)) {
-			return
-		}
-		first = false
+	}
+	for first := true; u.sleep(ctx, u.wait(first)); first = false {
 		u.settle()
-		if !u.due() {
-			continue
+		if u.due() {
+			_ = u.Check(ctx)
 		}
-		_ = u.Check(ctx)
 	}
 }
 
@@ -295,7 +349,7 @@ func (u *Updater) due() bool {
 	if u.st.Pending != "" {
 		return false
 	}
-	return u.st.Failures == 0 || !u.now().Before(u.st.NextTry)
+	return u.st.Failures == 0 || u.until(u.st.NextTry) <= 0
 }
 
 // sameVersion compares parsed versions, so "0.4.5+abc1234" is 0.4.5.
@@ -315,6 +369,9 @@ func (u *Updater) Check(ctx context.Context) error {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if err != nil {
+		if ctx.Err() != nil {
+			return err // the service stops: that is no failed check
+		}
 		u.cleanup()
 		u.failLocked(err)
 		return err
@@ -339,6 +396,10 @@ func (u *Updater) check(ctx context.Context) (installed bool, err error) {
 		return false, err
 	}
 	body, err := u.get(ctx, manifestURL, maxManifest, smallTimeout)
+	// A computer that has just woken up may not have its network back yet.
+	for n := 1; n < tries && noAnswer(err) && u.sleep(ctx, startDelay); n++ {
+		body, err = u.get(ctx, manifestURL, maxManifest, smallTimeout)
+	}
 	if err != nil {
 		return false, fmt.Errorf("manifest: %w", err)
 	}
@@ -354,7 +415,8 @@ func (u *Updater) check(ctx context.Context) (installed bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	if !newer {
+	// The same version once more ends an installation that was cut short.
+	if !newer && !(sameVersion(m.Version, u.version) && u.cutShort()) {
 		return false, nil
 	}
 	f, ok := m.Files[key]
@@ -387,6 +449,12 @@ func (u *Updater) check(ctx context.Context) (installed bool, err error) {
 		return false, fmt.Errorf("install %s: %w", m.Version, err)
 	}
 	return true, nil
+}
+
+// noAnswer reports whether err means that the server was not reached.
+func noAnswer(err error) bool {
+	var e *url.Error
+	return errors.As(err, &e)
 }
 
 // Verify checks the base64 Ed25519 signature over the exact bytes of body and

@@ -35,7 +35,7 @@ RequestExecutionLevel admin
   !define APP_NAME "RaiseSteady Guard"
 !endif
 !ifndef VERSION
-  !define VERSION "0.7.3"
+  !define VERSION "0.9.0"
 !endif
 !ifndef DIST
   !define DIST "..\dist"
@@ -60,7 +60,7 @@ Name "${APP_NAME}"
 OutFile "${OUTFILE}"
 InstallDir "$PROGRAMFILES64\RaiseSteadyGuard"
 ShowInstDetails hide
-ShowUninstDetails hide
+ShowUninstDetails show
 BrandingText "${APP_NAME} ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
@@ -175,7 +175,166 @@ FunctionEnd
 
 ; ---------------------------------------------------------------- install
 
+; A field that is not ours means that the entry belongs to something else. An
+; empty one does not: a power cut can leave half of our own entry, and refusing
+; that would block both setup and removal for good.
+!macro OwnField VALUE OURS
+  ${If} "${VALUE}" != ""
+  ${AndIf} "${VALUE}" != '${OURS}'
+    MessageBox MB_OK|MB_ICONSTOP "$(ForeignEntry)" /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+!macroend
+
+; Do not let a directory override or a foreign Apps registration redirect
+; privileged file operations. A first launch may have only the MUI language.
+!macro CheckOwner
+  SetRegView 64
+  ReadRegStr $4 HKLM "${UNINST_KEY}" "DisplayName"
+  ReadRegStr $5 HKLM "${UNINST_KEY}" "InstallLocation"
+  ReadRegStr $6 HKLM "${UNINST_KEY}" "UninstallString"
+  ReadRegStr $7 HKLM "${UNINST_KEY}" "Publisher"
+  ${If} "$INSTDIR" != "$PROGRAMFILES64\RaiseSteadyGuard"
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  !insertmacro OwnField $4 "${APP_NAME}"
+  !insertmacro OwnField $5 "$INSTDIR"
+  !insertmacro OwnField $6 '"$INSTDIR\uninstall.exe"'
+  !insertmacro OwnField $7 "Nexodyne"
+  ClearErrors
+!macroend
+
+; ---------------------------------------------------------------- recovery
+
+; For the setup and for the removal.
+!macro RecoveryMacro UN
+; $0 = 1 while the service runs. "sc query" answers in the language of Windows,
+; so ask the service manager itself.
+Function ${UN}ServiceRuns
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  StrCpy $0 0
+  System::Call 'advapi32::OpenSCManagerW(p 0, p 0, i 1) p.r1'
+  ${If} $1 != 0
+    System::Call 'advapi32::OpenServiceW(p r1, w "RaiseSteadyGuard", i 4) p.r2'
+    ${If} $2 != 0
+      System::Call '*(i 0, i 0, i 0, i 0, i 0, i 0, i 0) p.r3'
+      System::Call 'advapi32::QueryServiceStatus(p r2, p r3) i.r4'
+      ${If} $4 != 0
+        System::Call '*$3(i, i.r4)'
+        ${If} $4 == 4
+          StrCpy $0 1
+        ${EndIf}
+      ${EndIf}
+      System::Free $3
+      System::Call 'advapi32::CloseServiceHandle(p r2)'
+    ${EndIf}
+    System::Call 'advapi32::CloseServiceHandle(p r1)'
+  ${EndIf}
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+FunctionEnd
+
+; Starts the service again. Windows refuses that while the service is still
+; stopping, and nothing else starts it before the next restart of the computer.
+; So ask until it runs.
+Function ${UN}StartAgain
+  Push $0
+  Push $1
+  StrCpy $1 60
+  ${Do}
+    nsExec::Exec '"$SYSDIR\sc.exe" start RaiseSteadyGuard'
+    Pop $0
+    ; 1056: it runs already, or it is still stopping.
+    ${If} $0 != 1056
+      ${Break}
+    ${EndIf}
+    Call ${UN}ServiceRuns
+    IntOp $1 $1 - 1
+    ${If} $0 == 1
+    ${OrIf} $1 == 0
+      ${Break}
+    ${EndIf}
+    Sleep 500
+  ${Loop}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; $9 = 1 when the program in $8 can run. A virus scanner may hold a program for
+; a moment, so a failure is checked again.
+Function ${UN}Answers
+  Push $0
+  Push $1
+  StrCpy $9 0
+  StrCpy $1 3
+  ${DoWhile} ${FileExists} "$8"
+    nsExec::Exec /TIMEOUT=60000 '"$8" version'
+    Pop $0
+    ${If} $0 == 0
+      StrCpy $9 1
+      ${Break}
+    ${EndIf}
+    IntOp $1 $1 - 1
+    ${If} $1 == 0
+      ${Break}
+    ${EndIf}
+    Sleep 1000
+  ${Loop}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; A power cut in an update can leave the program missing or damaged, with the
+; last working one beside it as the recovery file. Setup and removal both need a
+; program that runs, so that one goes back first. The program in place stays
+; whenever it can run. $9 = 1 when one of the two can.
+Function ${UN}PutBackAgent
+  Push $0
+  Push $1
+  StrCpy $9 0
+  ${If} ${FileExists} "$INSTDIR\raisesteady-guard-agent.old.exe"
+    ; No error box of Windows may hold a silent run.
+    System::Call 'kernel32::SetErrorMode(i 0x8003)'
+    StrCpy $8 "$INSTDIR\raisesteady-guard-agent.exe"
+    Call ${UN}Answers
+    ${If} $9 == 0
+      StrCpy $8 "$INSTDIR\raisesteady-guard-agent.old.exe"
+      Call ${UN}Answers
+      ${If} $9 == 1
+        StrCpy $1 25
+        ${Do}
+          System::Call 'kernel32::MoveFileExW(w "$INSTDIR\raisesteady-guard-agent.old.exe", w "$INSTDIR\raisesteady-guard-agent.exe", i 9) i.r0'
+          ${If} $0 != 0
+            Call ${UN}StartAgain
+            ${Break}
+          ${EndIf}
+          IntOp $1 $1 - 1
+          ${If} $1 == 0
+            ${Break}
+          ${EndIf}
+          Sleep 200
+        ${Loop}
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  Pop $1
+  Pop $0
+FunctionEnd
+!macroend
+!insertmacro RecoveryMacro ""
+!insertmacro RecoveryMacro "un."
+
+; ---------------------------------------------------------------- setup starts
+
 Function .onInit
+  !insertmacro CheckOwner
   ${IfNot} ${IsNativeAMD64}
   ${AndIfNot} ${IsNativeARM64}
     MessageBox MB_OK|MB_ICONSTOP "$(NeedsWin64)" /SD IDOK
@@ -410,24 +569,223 @@ Function DnsLeave
   ${EndIf}
 FunctionEnd
 
-Section "Install"
-  SetRegView 64
-  SetOutPath "$INSTDIR"
-  ; On an update the running service holds the old program: move it aside
-  ; (Windows allows renaming a running program); the agent restarts the service.
-  Delete "$INSTDIR\raisesteady-guard-agent.old.exe"
-  ${If} ${FileExists} "$INSTDIR\raisesteady-guard-agent.exe"
-    Rename "$INSTDIR\raisesteady-guard-agent.exe" "$INSTDIR\raisesteady-guard-agent.old.exe"
+Function RestoreAgent
+  ; Keep the installer's exit code and the last working executable on failure.
+  Push $0
+  ${If} ${FileExists} "$INSTDIR\raisesteady-guard-agent.old.exe"
+    nsExec::Exec '"$SYSDIR\sc.exe" stop RaiseSteadyGuard'
+    Pop $1
+    ; The service may take 15 seconds to let go of its program.
+    StrCpy $2 150
+    restore_retry:
+    System::Call 'kernel32::MoveFileExW(w "$INSTDIR\raisesteady-guard-agent.old.exe", w "$INSTDIR\raisesteady-guard-agent.exe", i 9) i.r0'
+    ${If} $0 == 0
+      IntOp $2 $2 - 1
+      ${If} $2 > 0
+        Sleep 200
+        Goto restore_retry
+      ${EndIf}
+      DetailPrint "$(InstallFailed)"
+    ${EndIf}
+    ; Also when the move failed: the program in place protects better than none.
+    Call StartAgain
   ${EndIf}
-  !insertmacro PutAgent "$INSTDIR\raisesteady-guard-agent.exe"
+  Pop $0
+FunctionEnd
+
+; Forces the file in $8 to the disk; $9 = 0 when that failed. A power cut can
+; undo what was only written while it keeps the move that put it in place. Then
+; the program in use is full of zeros. A virus scanner may hold a new file for a
+; moment.
+Function Settle
+  Push $0
+  Push $1
+  StrCpy $9 0
+  StrCpy $1 25
+  ${Do}
+    System::Call 'kernel32::CreateFileW(w r8, i 0x40000000, i 7, p 0, i 3, i 0, p 0) i.r0'
+    ${If} $0 != -1
+      System::Call 'kernel32::FlushFileBuffers(i r0) i.r9'
+      System::Call 'kernel32::CloseHandle(i r0)'
+      ${Break}
+    ${EndIf}
+    IntOp $1 $1 - 1
+    ${If} $1 == 0
+      ${Break}
+    ${EndIf}
+    Sleep 200
+  ${Loop}
+  Pop $1
+  Pop $0
+FunctionEnd
+
+; Stops the setup when FILE could not be written or is not safely on the disk.
+!macro SettleOrAbort FILE
+  StrCpy $9 0
+  ${IfNot} ${Errors}
+    StrCpy $8 "${FILE}"
+    Call Settle
+  ${EndIf}
+  ${If} $9 == 0
+    Delete "${FILE}"
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+!macroend
+
+Section "Install"
+  !insertmacro CheckOwner
+  SetOutPath "$INSTDIR"
+  Call PutBackAgent
+  ; In update mode the running agent started this setup, so the live program
+  ; works and a leftover link is not needed. Otherwise leave an interrupted
+  ; rollback intact for explicit recovery.
+  ${If} $UpdateMode == 1
+  ${AndIf} ${FileExists} "$INSTDIR\raisesteady-guard-agent.exe"
+    Delete "$INSTDIR\raisesteady-guard-agent.old.exe"
+  ${EndIf}
+  ${If} ${FileExists} "$INSTDIR\raisesteady-guard-agent.old.exe"
+    ; Setups up to 0.7.3 also left this file after a mistyped PIN. Where Guard
+    ; runs, or where neither program can, nothing is waiting for a rollback: go
+    ; on, and the file goes once the PIN was accepted.
+    Call ServiceRuns
+    ${If} $0 != 1
+    ${AndIf} $9 == 1
+      MessageBox MB_OK|MB_ICONSTOP "$(InterruptedInstall)" /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  ${EndIf}
+  ; Remove any abandoned staging name before extracting to it.
+  ClearErrors
+  Delete "$INSTDIR\raisesteady-guard-agent.new.exe"
+  ${If} ${FileExists} "$INSTDIR\raisesteady-guard-agent.new.exe"
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  ClearErrors
+  !insertmacro PutAgent "$INSTDIR\raisesteady-guard-agent.new.exe"
+  ${If} ${Errors}
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  !insertmacro SettleOrAbort "$INSTDIR\raisesteady-guard-agent.new.exe"
+  ; Refused interactive and unattended reinstalls must leave service and
+  ; recovery files untouched. The install command still verifies the PIN.
+  ${If} $UpdateMode != 1
+    ${If} $Upgrade == 1
+    ${OrIf} ${FileExists} "$INSTDIR\raisesteady-guard-agent.exe"
+      System::Call 'Kernel32::SetEnvironmentVariable(t "KG_PIN", t "$Pin")'
+      nsExec::Exec '"$INSTDIR\raisesteady-guard-agent.new.exe" verify-pin --pin-env KG_PIN'
+      Pop $0
+      System::Call 'Kernel32::SetEnvironmentVariable(t "KG_PIN", p 0)'
+      ${If} $0 != 0
+        StrCpy $Pin ""
+        Delete "$INSTDIR\raisesteady-guard-agent.new.exe"
+        ${If} $0 == 3
+          MessageBox MB_OK|MB_ICONEXCLAMATION "$(UpgradeWrongPin)" /SD IDOK
+          SetErrorLevel 3
+        ${ElseIf} $0 == 4
+          MessageBox MB_OK|MB_ICONEXCLAMATION "$(Locked)" /SD IDOK
+          SetErrorLevel 4
+        ${Else}
+          MessageBox MB_OK|MB_ICONSTOP "$(InstallFailed)" /SD IDOK
+          SetErrorLevel 1
+        ${EndIf}
+        Abort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
   !if /FileExists "${DIST}\raisesteady-guard.xpi"
-    File "${DIST}\raisesteady-guard.xpi"
+    File "/oname=raisesteady-guard.new.xpi" "${DIST}\raisesteady-guard.xpi"
+    !insertmacro SettleOrAbort "$INSTDIR\raisesteady-guard.new.xpi"
+    ; Firefox may be reading the file in place.
+    StrCpy $2 25
+    ${Do}
+      System::Call 'kernel32::MoveFileExW(w "$INSTDIR\raisesteady-guard.new.xpi", w "$INSTDIR\raisesteady-guard.xpi", i 9) i.r0'
+      ${If} $0 != 0
+        ${Break}
+      ${EndIf}
+      IntOp $2 $2 - 1
+      ${If} $2 == 0
+        Delete "$INSTDIR\raisesteady-guard.new.xpi"
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+      Sleep 200
+    ${Loop}
   !endif
   File "/oname=THIRD-PARTY-NOTICES.txt" "${NOTICES}"
   !if /FileExists "${GO_NOTICE}"
     File "/oname=NOTICE-go.txt" "${GO_NOTICE}"
   !endif
-  WriteUninstaller "$INSTDIR\uninstall.exe"
+  WriteUninstaller "$INSTDIR\uninstall.new.exe"
+  ${If} ${Errors}
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  !insertmacro SettleOrAbort "$INSTDIR\uninstall.new.exe"
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\uninstall.new.exe", w "$INSTDIR\uninstall.exe", i 9) i.r0'
+  ${If} $0 == 0
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  ClearErrors
+  ${If} $Upgrade == 0
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayName" "${APP_NAME}"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKLM "${UNINST_KEY}" "Publisher" "Nexodyne"
+  WriteRegStr HKLM "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
+  WriteRegStr HKLM "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
+  WriteRegStr HKLM "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKLM "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\uninstall.exe"
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoModify" 1
+  WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
+  ${EndIf}
+  ${If} ${Errors}
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  ; Link the old executable in the same directory before stopping the
+  ; service. Unsupported filesystems fail closed. Never rename the live
+  ; path away. Flags 9 request REPLACE_EXISTING and WRITE_THROUGH.
+  ; A leftover that cannot be deleted is the program the service runs from: it
+  ; is the way back already.
+  Delete "$INSTDIR\raisesteady-guard-agent.old.exe"
+  StrCpy $3 0
+  ${If} ${FileExists} "$INSTDIR\raisesteady-guard-agent.exe"
+    ${IfNot} ${FileExists} "$INSTDIR\raisesteady-guard-agent.old.exe"
+      System::Call 'kernel32::CreateHardLinkW(w "$INSTDIR\raisesteady-guard-agent.old.exe", w "$INSTDIR\raisesteady-guard-agent.exe", p 0) i.r0'
+      ${If} $0 == 0
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+    ${EndIf}
+    StrCpy $3 1
+    nsExec::Exec '"$SYSDIR\sc.exe" stop RaiseSteadyGuard'
+    Pop $1
+  ${EndIf}
+  ; The service may take 15 seconds to let go of its program.
+  StrCpy $2 150
+  swap_retry:
+  System::Call 'kernel32::MoveFileExW(w "$INSTDIR\raisesteady-guard-agent.new.exe", w "$INSTDIR\raisesteady-guard-agent.exe", i 9) i.r0'
+  ${If} $0 == 0
+    IntOp $2 $2 - 1
+    ${If} $2 > 0
+      Sleep 200
+      Goto swap_retry
+    ${EndIf}
+    ${If} $3 == 1
+      ; The live program was never displaced. Retire only our extra link.
+      Delete "$INSTDIR\raisesteady-guard-agent.old.exe"
+      ${If} $1 == 0
+        Call StartAgain
+      ${EndIf}
+    ${EndIf}
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
   ${If} $UpdateMode == 1
     ; Self-update: the configuration (accounts, age, PIN, settings) stays as
     ; it is; the agent moves the service to the new program and starts it.
@@ -435,11 +793,7 @@ Section "Install"
     nsExec::ExecToLog '"$INSTDIR\raisesteady-guard-agent.exe" update-install'
     Pop $0
     ${If} $0 != 0
-      ; Put the old program back and start it: the PC stays protected.
-      Delete "$INSTDIR\raisesteady-guard-agent.exe"
-      Rename "$INSTDIR\raisesteady-guard-agent.old.exe" "$INSTDIR\raisesteady-guard-agent.exe"
-      nsExec::Exec '"$SYSDIR\sc.exe" start RaiseSteadyGuard'
-      Pop $1
+      Call RestoreAgent
       SetErrorLevel 1
       Abort
     ${EndIf}
@@ -452,6 +806,9 @@ Section "Install"
   Pop $0
   System::Call 'Kernel32::SetEnvironmentVariable(t "KG_PIN", p 0)'
   StrCpy $Pin ""
+  ${If} $0 != 0
+    Call RestoreAgent
+  ${EndIf}
   ${If} $0 == 3
     MessageBox MB_OK|MB_ICONEXCLAMATION "$(UpgradeWrongPin)" /SD IDOK
     SetErrorLevel 3
@@ -477,14 +834,17 @@ Section "Install"
   WriteRegDWORD HKLM "${UNINST_KEY}" "NoRepair" 1
   SetShellVarContext all
   CreateDirectory "$SMPROGRAMS\${APP_NAME}"
-  Delete "$INSTDIR\raisesteady-guard-agent.old.exe"
+  ; A leftover would block a later install. If it is in use, Windows removes
+  ; it at the next start; nobody has to be asked to restart for that.
+  Delete /REBOOTOK "$INSTDIR\raisesteady-guard-agent.old.exe"
+  SetRebootFlag false
   WriteINIStr "$SMPROGRAMS\${APP_NAME}\$(ShortcutName).url" "InternetShortcut" "URL" "http://127.0.0.1:${PORT}/parent?lang=$(LangCode)"
 SectionEnd
 
 ; ---------------------------------------------------------------- uninstall
 
 Function un.onInit
-  SetRegView 64
+  !insertmacro CheckOwner
   ${GetParameters} $R9
   ${GetOptions} $R9 "/PIN=" $UnPin
   ${IfNot} ${Silent}
@@ -493,6 +853,23 @@ Function un.onInit
 FunctionEnd
 
 Function un.PinPage
+  Call un.PutBackAgent
+  nsExec::ExecToStack '"$INSTDIR\raisesteady-guard-agent.exe" verify-pin --pin ""'
+  Pop $0
+  Pop $1
+  ${If} $0 == 0
+    StrCpy $UnPin ""
+    Abort
+  ${ElseIf} $0 == "error"
+    MessageBox MB_OK|MB_ICONSTOP "$(UnMissing)"
+    SetErrorLevel 1
+    Quit
+  ${ElseIf} $0 != 3
+  ${AndIf} $0 != 4
+    MessageBox MB_OK|MB_ICONSTOP "$(UnFailed) ($0)"
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
   !insertmacro MUI_HEADER_TEXT "$(UnTitle)" "$(UnSub)"
   nsDialogs::Create 1018
   Pop $Dialog
@@ -522,44 +899,77 @@ Function un.PinLeave
   ${If} $0 == 4
     MessageBox MB_OK|MB_ICONINFORMATION "$(Locked)"
     Abort
-  ${ElseIf} $0 != 0
+  ${ElseIf} $0 == 3
     MessageBox MB_OK|MB_ICONINFORMATION "$(UnWrong)"
+    Abort
+  ${ElseIf} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "$(UnFailed) ($0)"
     Abort
   ${EndIf}
 FunctionEnd
 
 Section "Uninstall"
-  SetRegView 64
-  ${If} ${FileExists} "$INSTDIR\raisesteady-guard-agent.exe"
-    System::Call 'Kernel32::SetEnvironmentVariable(t "KG_PIN", t "$UnPin")'
-    DetailPrint "$(Removing)"
-    nsExec::ExecToLog '"$INSTDIR\raisesteady-guard-agent.exe" uninstall --pin-env KG_PIN'
-    Pop $0
-    System::Call 'Kernel32::SetEnvironmentVariable(t "KG_PIN", p 0)'
-    StrCpy $UnPin ""
-    ${If} $0 == 3
-      MessageBox MB_OK|MB_ICONINFORMATION "$(UnWrong)" /SD IDOK
-      SetErrorLevel 3
-      Abort
-    ${ElseIf} $0 == 4
-      MessageBox MB_OK|MB_ICONINFORMATION "$(Locked)" /SD IDOK
-      SetErrorLevel 4
-      Abort
-    ${ElseIf} $0 != 0
-      MessageBox MB_OK|MB_ICONSTOP "$(UnFailed) ($0)" /SD IDOK
-      SetErrorLevel 1
-      Abort
-    ${EndIf}
+  !insertmacro CheckOwner
+  Call un.PutBackAgent
+  ${IfNot} ${FileExists} "$INSTDIR\raisesteady-guard-agent.exe"
+    MessageBox MB_OK|MB_ICONSTOP "$(UnMissing)" /SD IDOK
+    SetErrorLevel 1
+    Abort
   ${EndIf}
-  Delete "$INSTDIR\raisesteady-guard-agent.exe"
-  Delete /REBOOTOK "$INSTDIR\raisesteady-guard-agent.old.exe"
+  System::Call 'Kernel32::SetEnvironmentVariable(t "KG_PIN", t "$UnPin")'
+  DetailPrint "$(Removing)"
+  nsExec::ExecToLog '"$INSTDIR\raisesteady-guard-agent.exe" uninstall --pin-env KG_PIN'
+  Pop $0
+  System::Call 'Kernel32::SetEnvironmentVariable(t "KG_PIN", p 0)'
+  StrCpy $UnPin ""
+  ${If} $0 == 3
+    MessageBox MB_OK|MB_ICONINFORMATION "$(UnWrong)" /SD IDOK
+    SetErrorLevel 3
+    Abort
+  ${ElseIf} $0 == 4
+    MessageBox MB_OK|MB_ICONINFORMATION "$(Locked)" /SD IDOK
+    SetErrorLevel 4
+    Abort
+  ${ElseIf} $0 == "error"
+    MessageBox MB_OK|MB_ICONSTOP "$(UnMissing)" /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${ElseIf} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "$(UnFailed) ($0)" /SD IDOK
+    SetErrorLevel 1
+    Abort
+  ${EndIf}
+  !insertmacro CheckOwner
+  Delete "$INSTDIR\raisesteady-guard-agent.new.exe"
+  Delete "$INSTDIR\uninstall.new.exe"
+  Delete "$INSTDIR\raisesteady-guard.new.xpi"
   Delete "$INSTDIR\raisesteady-guard.xpi"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\NOTICE-go.txt"
-  Delete "$INSTDIR\uninstall.exe"
-  RMDir "$INSTDIR"
   SetShellVarContext all
   Delete "$SMPROGRAMS\${APP_NAME}\*.url"
   RMDir "$SMPROGRAMS\${APP_NAME}"
-  DeleteRegKey HKLM "${UNINST_KEY}"
+  DeleteRegValue HKLM "${UNINST_KEY}" "DisplayName"
+  DeleteRegValue HKLM "${UNINST_KEY}" "DisplayVersion"
+  DeleteRegValue HKLM "${UNINST_KEY}" "Publisher"
+  DeleteRegValue HKLM "${UNINST_KEY}" "UninstallString"
+  DeleteRegValue HKLM "${UNINST_KEY}" "QuietUninstallString"
+  DeleteRegValue HKLM "${UNINST_KEY}" "InstallLocation"
+  DeleteRegValue HKLM "${UNINST_KEY}" "DisplayIcon"
+  DeleteRegValue HKLM "${UNINST_KEY}" "NoModify"
+  DeleteRegValue HKLM "${UNINST_KEY}" "NoRepair"
+  DeleteRegValue HKLM "${UNINST_KEY}" "InstallerLanguage"
+  DeleteRegKey /ifempty HKLM "${UNINST_KEY}"
+  ; The entry in Apps needs these two programs. Windows keeps such a change in
+  ; memory for a while, so it goes to the disk first: a removal that a power cut
+  ; broke off can then be run again.
+  System::Call 'advapi32::RegOpenKeyExW(p 0x80000002, w "Software\Microsoft\Windows\CurrentVersion\Uninstall", i 0, i 0x20119, *p.r1) i.r0'
+  ${If} $0 == 0
+    System::Call 'advapi32::RegFlushKey(p r1)'
+    System::Call 'advapi32::RegCloseKey(p r1)'
+  ${EndIf}
+  Delete "$INSTDIR\raisesteady-guard-agent.exe"
+  Delete /REBOOTOK "$INSTDIR\raisesteady-guard-agent.old.exe"
+  Delete "$INSTDIR\uninstall.exe"
+  RMDir "$INSTDIR"
 SectionEnd

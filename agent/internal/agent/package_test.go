@@ -61,7 +61,7 @@ func TestPendingSettingsRunNoLimit(t *testing.T) {
 		}
 	}
 	if s.FamilyDNSOff || !s.Adblock {
-		t.Errorf("the protection must be on while waiting: %+v", s)
+		t.Errorf("the form should offer protection by default: %+v", s)
 	}
 	if got := s.GameMinutes(&d.Bands); got != 1440 {
 		t.Errorf("game minutes = %d, want the whole day", got)
@@ -82,7 +82,7 @@ func TestPendingSettingsRunNoLimit(t *testing.T) {
 	}
 }
 
-func TestPackageInstallProtectsAtOnce(t *testing.T) {
+func TestPackageInstallWaitsForConfirmation(t *testing.T) {
 	fs, svc, d, p := setup(t)
 	sys := storeSys{fs}
 	before := fs.reg.Dump()
@@ -91,7 +91,7 @@ func TestPackageInstallProtectsAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fresh || len(res.Errors) != 0 || res.Written == 0 {
+	if !fresh || len(res.Errors) != 0 || res.Written != 0 {
 		t.Fatalf("fresh=%v result=%+v", fresh, res)
 	}
 	if !svc.installed || !svc.running || svc.exe != "/usr/lib/raisesteady-guard/raisesteady-guard" {
@@ -104,7 +104,71 @@ func TestPackageInstallProtectsAtOnce(t *testing.T) {
 	if !cfg.SetupPending || cfg.FirefoxInstallURL != "" {
 		t.Fatalf("config: %+v", cfg)
 	}
-	// The browser protection is there before any setup: every Chromium
+	a, err := Load(sys, d, p, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(a.Desired()) != 0 || a.Protected("S-1-5-21-123-456-789-1001") {
+		t.Fatal("pending setup must not target a browser or process")
+	}
+	if retry := a.Apply(false); retry.Written != 0 || len(fs.reg.Dump()) != len(before) {
+		t.Fatal("service restart applied protection before confirmation")
+	}
+	st := GetStatus(sys, svc, d, p, nil)
+	if !st.Installed || !st.SetupPending || !st.ServiceRunning || st.Policies != 0 {
+		t.Fatalf("status: %+v", st)
+	}
+
+	// A second run (the package is installed again) is an update: the same
+	// configuration, the same token, the service running again.
+	_, fresh, err = PackageInstall(sys, svc, d, p, "/usr/lib/raisesteady-guard/raisesteady-guard", nil)
+	if err != nil || fresh {
+		t.Fatalf("second run: fresh=%v err=%v", fresh, err)
+	}
+	if again := loadCfg(t, p); again.InstallID != cfg.InstallID || again.Accounts[0].Token != cfg.Accounts[0].Token || !again.SetupPending {
+		t.Fatalf("the second run changed the configuration: %+v", again)
+	}
+	if !svc.running || svc.stops == 0 {
+		t.Fatalf("service after the second run: %+v", svc)
+	}
+
+	if len(fs.reg.Dump()) != len(before) {
+		t.Fatal("an update applied protection while setup was pending")
+	}
+
+	// Removing a package that was never set up needs no PIN and leaves nothing.
+	if _, err := Uninstall(sys, svc, d, p, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	if svc.installed || svc.running || fileExists(p.Dir) {
+		t.Fatalf("left behind: service=%v dir=%v", svc.installed, fileExists(p.Dir))
+	}
+	after := fs.reg.Dump()
+	if len(after) != len(before) {
+		for k := range after {
+			if _, ok := before[k]; !ok {
+				t.Errorf("policy left behind: %s", k)
+			}
+		}
+	}
+}
+
+func TestSetupAfterThePackageNeedsNoOldPin(t *testing.T) {
+	fs, svc, d, p := setup(t)
+	sys := storeSys{fs}
+	if _, _, err := PackageInstall(sys, svc, d, p, "exe", nil); err != nil {
+		t.Fatal(err)
+	}
+	pending := loadCfg(t, p)
+
+	if _, err := Install(sys, svc, d, p, InstallOptions{Accounts: "all", Band: "9-12", Pin: "2468", ExePath: "exe"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadCfg(t, p)
+	if cfg.SetupPending || !cfg.Pin.Check("2468") {
+		t.Fatalf("after setup: pending=%v", cfg.SetupPending)
+	}
+	// After the adult confirms setup, every Chromium
 	// browser force-installs the store's extension and gets its settings.
 	for _, k := range []string{chrome, `Software\Policies\Microsoft\Edge`, `Software\Policies\BraveSoftware\Brave`, policy.YandexKey} {
 		if v, _ := fs.reg.Get("HKLM", k+`\ExtensionInstallForcelist`, "1"); v.S != storeID+";"+core.ChromeUpdateURL {
@@ -143,59 +207,9 @@ func TestPackageInstallProtectsAtOnce(t *testing.T) {
 	if v, _ := fs.reg.Get("HKLM", firefox, "ExtensionSettings"); !strings.Contains(v.S, amoURL) || strings.Contains(v.S, "file:") {
 		t.Errorf("Firefox ExtensionSettings = %s", v.S)
 	}
-	st := GetStatus(sys, svc, d, p, nil)
-	if !st.Installed || !st.SetupPending || !st.ServiceRunning || st.Policies == 0 {
-		t.Fatalf("status: %+v", st)
-	}
-
-	// A second run (the package is installed again) is an update: the same
-	// configuration, the same token, the service running again.
-	_, fresh, err = PackageInstall(sys, svc, d, p, "/usr/lib/raisesteady-guard/raisesteady-guard", nil)
-	if err != nil || fresh {
-		t.Fatalf("second run: fresh=%v err=%v", fresh, err)
-	}
-	if again := loadCfg(t, p); again.InstallID != cfg.InstallID || again.Accounts[0].Token != cfg.Accounts[0].Token || !again.SetupPending {
-		t.Fatalf("the second run changed the configuration: %+v", again)
-	}
-	if !svc.running || svc.stops == 0 {
-		t.Fatalf("service after the second run: %+v", svc)
-	}
-
-	// Removing a package that was never set up needs no PIN and leaves nothing.
-	if _, err := Uninstall(sys, svc, d, p, "", nil); err != nil {
-		t.Fatal(err)
-	}
-	if svc.installed || svc.running || fileExists(p.Dir) {
-		t.Fatalf("left behind: service=%v dir=%v", svc.installed, fileExists(p.Dir))
-	}
-	after := fs.reg.Dump()
-	if len(after) != len(before) {
-		for k := range after {
-			if _, ok := before[k]; !ok {
-				t.Errorf("policy left behind: %s", k)
-			}
-		}
-	}
-}
-
-func TestSetupAfterThePackageNeedsNoOldPin(t *testing.T) {
-	fs, svc, d, p := setup(t)
-	sys := storeSys{fs}
-	if _, _, err := PackageInstall(sys, svc, d, p, "exe", nil); err != nil {
-		t.Fatal(err)
-	}
-	pending := loadCfg(t, p)
-
-	if _, err := Install(sys, svc, d, p, InstallOptions{Accounts: "all", Band: "9-12", Pin: "2468", ExePath: "exe"}, nil); err != nil {
-		t.Fatal(err)
-	}
-	cfg := loadCfg(t, p)
-	if cfg.SetupPending || !cfg.Pin.Check("2468") {
-		t.Fatalf("after setup: pending=%v", cfg.SetupPending)
-	}
 	a := cfg.Accounts[0]
 	if cfg.InstallID != pending.InstallID || a.Token != pending.Accounts[0].Token {
-		t.Error("the browsers already have the token: setup must keep it")
+		t.Error("setup must keep the installation identity")
 	}
 	band, _ := d.Bands.Get("9-12")
 	if a.Band != "9-12" || a.BrowseMin != band.BrowseMin || a.GameMin != nil || a.Bedtime.Start != band.Bedtime.Start {

@@ -89,11 +89,16 @@ func (s *Sys) MountHive(sid string) (string, func() error, error) {
 		return "", nil, fmt.Errorf("privileges: %w", err)
 	}
 	name := "KG_" + sid
+	root := `HKU\` + name
 	n16, _ := windows.UTF16PtrFromString(name)
 	f16, _ := windows.UTF16PtrFromString(file)
-	r, _, _ := procRegLoadKey.Call(uintptr(windows.HKEY_USERS), uintptr(unsafe.Pointer(n16)), uintptr(unsafe.Pointer(f16)))
-	if r != 0 {
-		return "", nil, fmt.Errorf("load hive: %w", windows.Errno(r))
+	// A command that was ended by force left its hive loaded. Windows does not
+	// load it a second time, and until it is unloaded the user cannot sign in
+	// with the own profile: use it and unload it at the end.
+	if !(Registry{}).RootAvailable(root) {
+		if r, _, _ := procRegLoadKey.Call(uintptr(windows.HKEY_USERS), uintptr(unsafe.Pointer(n16)), uintptr(unsafe.Pointer(f16))); r != 0 {
+			return "", nil, fmt.Errorf("load hive: %w", windows.Errno(r))
+		}
 	}
 	unmount := func() error {
 		r, _, _ := procRegUnLoadKey.Call(uintptr(windows.HKEY_USERS), uintptr(unsafe.Pointer(n16)))
@@ -102,7 +107,7 @@ func (s *Sys) MountHive(sid string) (string, func() error, error) {
 		}
 		return nil
 	}
-	return `HKU\` + name, unmount, nil
+	return root, unmount, nil
 }
 
 // SignedIn implements agent.System: the user's hive is loaded.

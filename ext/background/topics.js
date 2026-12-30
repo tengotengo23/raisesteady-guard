@@ -1,21 +1,16 @@
 // Topic filter in the background (P2-161, T1). The matcher is content/topics.js (globalThis.KGTopics).
 // topicSearch() is pure (unit-tested); topicsStore() hands the switch and the word list to the page checks
 // through storage.local (they read it at page load without waking the background).
-import { searchQuery } from './searches.js';
+import { searchText } from './searches.js';
 import { inDomains } from './domains.js';
+import { CAT_KEYS, topicSwitches } from './config.js';
 
 export const TOPICS_KEY = 'kg.topics';
 
-// P2-294: the five switchable categories ('sexual' is always on and has no switch).
-export const SWITCHABLE = ['identity', 'violence', 'origins', 'occult', 'bait'];
-/** The category switches from the settings: cfg.cats when set (a missing key is on); the legacy
- *  topics:false turns every switchable category off; otherwise all on. */
+export const SWITCHABLE = CAT_KEYS;
+/** The same defaults apply during startup and after saving settings. */
 export function catsOf(cfg) {
-  const out = {};
-  const c = cfg && cfg.cats && typeof cfg.cats === 'object' ? cfg.cats : null;
-  const legacyOff = !!cfg && cfg.topics === false && !c;
-  for (const k of SWITCHABLE) out[k] = legacyOff ? false : !(c && c[k] === false);
-  return out;
+  return topicSwitches(cfg?.cats, cfg?.topics);
 }
 
 /** Helplines are never sent to any block page, by any path (content check, topic check, video time, sweeps). */
@@ -24,15 +19,15 @@ export function helplineHost(host, matcher) {
 }
 
 /** This address is a search (7 engines, YouTube too) on the topic and the filter applies: its kind
- *  ('topic' or 'values', P2-175; truthy), else false. */
+ *  ('topic', 'values' (P2-175) or 'family' (P2-418); truthy), else false. */
 export function topicSearch(url, cfg, matcher, host) {
   if (!cfg || !matcher) return false;
   if (host && (inDomains(host, cfg.allow || []) || helplineHost(host, matcher))) return false;
-  const q = searchQuery(url);
+  const q = searchText(url); // Full text stays local.
   if (!q) return false;
   const mm = typeof matcher.only === 'function' ? matcher.only(catsOf(cfg)) : matcher;
   const m = mm.matchQuery(q);
-  return m.hit ? (m.kind === 'values' ? 'values' : 'topic') : false;
+  return m.hit ? (m.kind === 'values' || m.kind === 'family' ? m.kind : 'topic') : false;
 }
 
 let lastKey = null;

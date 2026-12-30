@@ -152,6 +152,7 @@ jobs:
         run: |
           grep -q "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
           node tools/build-ext.mjs
+          python3 tools/check-store-payloads.py
 
       - name: Keep the zips for the publish job
         uses: actions/upload-artifact@v4
@@ -296,6 +297,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - name: Hold the combined release until recovery and distribution are verified
+        if: env.TAG == 'v0.9.0'
+        run: |
+          echo "Guard 0.9.0 is under engineering review. No public assets."
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           pattern: "*-files"
@@ -345,7 +351,7 @@ jobs:
             if [ "$SIGN" = true ]; then
               echo "**[Code signing policy]($home#code-signing-policy):** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)."
             else
-              echo "**[Code signing policy]($home#code-signing-policy):** these files are not code-signed yet; free signing through SignPath Foundation is planned. Windows may show \"Windows protected your PC\": click More info, then Run anyway."
+              echo "These Windows files are unsigned. If you see a warning, close the installer and wait for a verified release. [Code signing policy]($home#code-signing-policy)"
             fi
             echo
             echo "Made with AI and provided \"as is\", without any guarantee; support is voluntary and updates are not promised. Read [About this project]($home#about-this-project) before you install."

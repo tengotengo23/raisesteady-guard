@@ -1,5 +1,6 @@
 // Ordinary picks come from age-matched, pre-screened lists. A separate path checks YouTube's
 // proposed follow-ups after playback. Search and parent-approved playback stay independent.
+import { skipRecommendation, skipChannel } from './recommendation-filter.js';
 import { learningRank, specialist, optional, older, storyDay, suitable, checkRelated, readPublicVideo } from './discovery.js';
 import { watchID } from './video-pass.js';
 
@@ -17,9 +18,9 @@ import { watchID } from './video-pass.js';
 const K = { feeds: 'kg.b.feeds', shorts: 'kg.b.shorts', focus: 'kg.b.focus' }; // feeds, shorts: left by older versions
 const ALARM = 'kg-b-videos';
 const ID_RE = /^[\w-]{11}$/;
-const BIBLE_CHANNEL = 'UCVfwlh9XpX2Y_tQfjeln9QA';
+const BIBLE_CHANNELS = new Set(['UCVfwlh9XpX2Y_tQfjeln9QA', 'UCDR3wK5N2mihwmRxT3SYCSQ']);
 export function familyChannel(id, cfg) {
-  return id !== BIBLE_CHANNEL || (cfg?.bibleAllowed === true && ['9-12','13-15','16-17'].includes(cfg.ageBand));
+  return !BIBLE_CHANNELS.has(id) || (cfg?.bibleAllowed === true && ['9-12','13-15','16-17'].includes(cfg.ageBand));
 }
 const CH_RE = /^UC[\w-]{22}$/;
 
@@ -162,7 +163,7 @@ export function valuesPicks(pool, { band, lang = 'en', day = '', n = 8, exclude 
   if (!Array.isArray(pool) || n <= 0) return [];
   const ex = new Set(exclude);
   const ok = (v) => v && ID_RE.test(v.id) && typeof v.title === 'string' && Array.isArray(v.bands) && v.bands.includes(band) && !ex.has(v.id)
-    && !unwanted(topics, v);
+    && !skipRecommendation(v) && suitable(v, band, lang) && !unwanted(topics, v);
   const shuffle = (list, seed) => {
     const a = [...list].sort((x, y) => (x.id < y.id ? -1 : 1)), rnd = seeded(seed);
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
@@ -267,7 +268,7 @@ export function pickMix(lists, values, { band, lang = 'en', day = '', n = 12, ex
   const ex = new Set((Array.isArray(exclude) ? exclude : []).filter((id) => typeof id === 'string' && ID_RE.test(id)));
   const seed = `${day}|${band}|${lang}`, cap = Math.max(2, Math.ceil(size / 4));
   const ls = (Array.isArray(lists) ? lists : []).filter(Boolean).map((l) => ({
-    ...l, videos: (l.videos || []).filter((v) => v && ID_RE.test(v.id) && typeof v.title === 'string' && !ex.has(v.id) && !unwanted(topics, v)),
+    ...l, videos: (l.videos || []).filter((v) => v && ID_RE.test(v.id) && typeof v.title === 'string' && !ex.has(v.id) && !skipRecommendation(v,l.channelId) && !unwanted(topics, v)),
   })).filter((l) => l.videos.length);
   const pri = (l) => Number(l.pri) || 0, cartoon = (l) => l.kind === 'cartoon';
   const order = (pick, tag) => groupOrder(ls.filter(pick), { lang, seed: `${seed}|${tag}`, cap });
@@ -280,14 +281,30 @@ export function pickMix(lists, values, { band, lang = 'en', day = '', n = 12, ex
     k: valsFirst ? alternate(vals, toons) : alternate(toons, vals),
   };
   const lend = { f: ['f', 'r', 'k'], r: ['r', 'f', 'k'], k: ['k', 'f', 'r'] };
-  const out = [], seen = new Set();
+  const out = [], seen = new Set(), perChannel = new Map();
+  const chanCap = Math.max(2, Math.floor(size / 6));
+  const takeFromGroup = (g) => {
+    const q = groups[g];
+    let fallback = -1;
+    for (let i = 0; i < q.length; i++) {
+      const v = q[i];
+      if (!v || seen.has(v.id)) continue;
+      if (fallback < 0) fallback = i;
+      if ((perChannel.get(v.channelId) || 0) < chanCap) {
+        q.splice(i, 1);
+        return v;
+      }
+    }
+    if (fallback >= 0) return q.splice(fallback, 1)[0];
+    return null;
+  };
   for (const slot of mixSlots(size)) {
     for (const g of lend[slot]) {
       if (limitCartoons && slot !== 'k' && g === 'k') continue;
-      let v;
-      while ((v = groups[g].shift()) && seen.has(v.id)) { /* a double: next */ }
+      const v = takeFromGroup(g);
       if (v) {
         seen.add(v.id);
+        perChannel.set(v.channelId, (perChannel.get(v.channelId) || 0) + 1);
         out.push({ id: v.id, title: String(v.title).slice(0, 200), channel: String(v.channel || '').slice(0, 100), channelId: v.channelId, published: v.published || 0 });
         break;
       }
@@ -335,6 +352,17 @@ export const BUILTIN_MAX_AGE_DAYS = 120;
 export function builtinAgeDays(built, now = Date.now()) {
   const ms = /^\d{4}-\d{2}-\d{2}$/.test(built || '') ? Date.parse(`${built}T00:00:00Z`) : NaN;
   return Number.isFinite(ms) ? Math.floor((now - ms) / 86400000) : Infinity;
+}
+
+export const REVIEW_MAX_DAYS = 180;
+/**
+ * A review counts for 180 days (P2-418, G13). After that Guard offers nothing from the list until an update brings a
+ * new review. A store build already refuses a list older than 120 days, so an updated copy never gets here.
+ * A clock set back before the review changes nothing.
+ */
+export function reviewCurrent(file, now = Date.now()) {
+  const at = Date.parse(file?.screened?.at || '');
+  return Number.isFinite(at) && now - at <= REVIEW_MAX_DAYS * 86400000;
 }
 
 /** A built-in video ({ id, title, channel, published: 'YYYY-MM-DD' }) in the feed's shape. */
@@ -403,30 +431,47 @@ export async function pool(items, n, spacing, job) {
 export function initVideos(ctx) {
   const api = ctx.api;
   let channels = null, builtin = null, values = null, blocked = [], i18nCache = new Map();
-  let checksReady = false;
+  let checksReady = false, reviews = [], loading = null;
   const catalogueIds = new Set(), specialistIds = new Set();
 
   const getJSON = async (rel) => { try { return (await (await fetch(api.runtime.getURL(rel))).json()) || {}; } catch { return {}; } };
   // Only screened lists are used (P2-367): a file without its screen header gives nothing; suspended channels go whole.
   const loadData = async () => {
-    if (channels && builtin && values) return;
-    const [ch, vid, val] = await Promise.all([getJSON('data/channels.json'), getJSON('data/videos.json'), getJSON('data/values-videos.json')]);
-    const v = screenedParts(vid), w = screenedParts(val);
-    checksReady = v.ok && w.ok && Array.isArray(vid.screened.drop) && Array.isArray(val.screened.drop);
-    const out = new Set([...v.suspended, ...w.suspended]);
-    channels = (Array.isArray(ch.channels) ? ch.channels : []).filter((c) => c && !out.has(c.id));
-    for (const c of channels) if (specialist(c)) specialistIds.add(c.id);
-    for (const rows of Object.values(vid.channels || {})) if (Array.isArray(rows)) for (const x of rows) catalogueIds.add(x?.id);
-    for (const x of Array.isArray(val.videos) ? val.videos : []) catalogueIds.add(x?.id);
-    blocked = [...new Set([...v.drop, ...w.drop])];
-    // A video that failed the screen in either list never shows (review S1); values of a suspended channel neither (N4).
-    const no = new Set(blocked);
-    builtin = {};
-    if (v.ok && vid.channels && typeof vid.channels === 'object') {
-      for (const [id, list] of Object.entries(vid.channels)) builtin[id] = Array.isArray(list) ? list.filter((x) => x && !no.has(x.id)) : [];
-    }
-    values = w.ok && Array.isArray(val.videos) ? val.videos.filter((x) => x && !no.has(x.id) && !out.has(x.channelId)) : [];
+    if (checksReady && channels && builtin && values) return;
+    if (loading) return loading;
+    loading = (async () => {
+      try {
+        const [ch, vid, val] = await Promise.all([getJSON('data/channels.json'), getJSON('data/videos.json'), getJSON('data/values-videos.json')]);
+        const v = screenedParts(vid), w = screenedParts(val);
+        const ready = Array.isArray(ch.channels) && v.ok && w.ok && Array.isArray(vid.screened.drop) && Array.isArray(val.screened.drop);
+        checksReady = ready;
+        reviews = ready ? [vid, val] : [];
+        if (!ready) {
+          channels = []; builtin = {}; values = []; blocked = [];
+          return;
+        }
+        const out = new Set([...v.suspended, ...w.suspended]);
+        channels = ch.channels.filter((c) => c && !skipChannel(c) && !out.has(c.id));
+        specialistIds.clear(); catalogueIds.clear();
+        for (const c of channels) if (specialist(c)) specialistIds.add(c.id);
+        for (const rows of Object.values(vid.channels || {})) if (Array.isArray(rows)) for (const x of rows) catalogueIds.add(x?.id);
+        for (const x of Array.isArray(val.videos) ? val.videos : []) catalogueIds.add(x?.id);
+        blocked = [...new Set([...v.drop, ...w.drop])];
+        // A video that failed the screen in either list never shows (review S1); values of a suspended channel neither (N4).
+        const no = new Set(blocked);
+        builtin = {};
+        if (vid.channels && typeof vid.channels === 'object') {
+          for (const [id, list] of Object.entries(vid.channels)) builtin[id] = Array.isArray(list) ? list.filter((x) => x && !skipRecommendation(x,id) && !no.has(x.id)) : [];
+        }
+        values = Array.isArray(val.videos) ? val.videos.filter((x) => x && !skipRecommendation(x) && !no.has(x.id) && !out.has(x.channelId)) : [];
+      } finally {
+        loading = null;
+      }
+    })();
+    return loading;
   };
+  // Asked on every use: a worker or a tab can stay open past the last day.
+  const offers = () => checksReady && reviews.every(r => reviewCurrent(r));
   // Our picks are always filtered (feedTopics: the matcher whatever the parent's topic switch says).
   const topicFilter = () => (typeof ctx.feedTopics === 'function' ? ctx.feedTopics() : typeof ctx.topics === 'function' ? ctx.topics() : null);
   const bandOf = () => ctx.getConfig()?.ageBand || '9-12';
@@ -444,9 +489,12 @@ export function initVideos(ctx) {
     if (state) return state;
     let prev;
     try { prev = (await api.storage.session.get(sessionKey))[sessionKey]; } catch { /* memory only */ }
+    const no = new Set(blocked);
+    const hideSpec = ctx.getConfig()?.bibleAllowed !== true;
+    const specVids = hideSpec ? new Set(channels.filter((c) => specialistIds.has(c.id)).flatMap((c) => (builtin[c.id] || []).map((v) => v.id))) : null;
     state = {
       serial: Number.isSafeInteger(prev?.serial) ? prev.serial : 0,
-      ids: Array.isArray(prev?.ids) ? prev.ids.filter(id => typeof id === 'string' && ID_RE.test(id)).slice(-144) : [],
+      ids: Array.isArray(prev?.ids) ? prev.ids.filter(id => typeof id === 'string' && ID_RE.test(id) && !no.has(id) && (!specVids || !specVids.has(id))).slice(-144) : [],
     };
     return state;
   }
@@ -474,7 +522,7 @@ export function initVideos(ctx) {
 
   async function recommend({ lang = 'en', limit = 12, exclude = [] }, side, related = [], sourceProfile = null) {
     await loadData();
-    if (!checksReady || !canShow()) return { videos:[] };
+    if (!offers() || !canShow()) return { videos:[] };
     const recent = await rotation(), cfg = ctx.getConfig(), band = cfg.ageBand, filter = topicFilter();
     lang = cfg.lang || lang;
     if (sourceProfile && !sameProfile(sourceProfile)) return { videos:[] };
@@ -525,7 +573,7 @@ export function initVideos(ctx) {
     const cfg = ctx.getConfig(), band = cfg.ageBand, lang = cfg.lang || 'en', filter = topicFilter();
     const recent = await rotation();
     const fallback = () => ordered({lang:ctx.getConfig()?.lang || 'en',exclude:[id]},true);
-    if (!checksReady || !filter || !recent.ids.includes(id)) return fallback();
+    if (!offers() || !filter || !recent.ids.includes(id)) return fallback();
     const sources = channelsFor(permittedChannels(),band,lang);
     const screened = new Map(mergeLists(sources,null,builtin,filter,band,lang).flatMap(l => l.videos.map(v => [v.id,v])));
     const exclude = new Set([id,...blocked,...recent.ids]);
@@ -565,7 +613,14 @@ export function initVideos(ctx) {
       kids: Number.isFinite(b.minAge) ? b.minAge < 13 : true, social: b.social || 'block', lang: cfg.lang || 'en',
     };
   };
-  const writeState = (cfg) => { const s = focusState(cfg); if (s) api.storage.local.set({ [K.focus]: s }).catch(() => {}); };
+  const writeState = (cfg) => {
+    if (state && cfg && cfg.bibleAllowed !== true && Array.isArray(channels) && builtin) {
+      const specVids = new Set(channels.filter((c) => specialistIds.has(c.id)).flatMap((c) => (builtin[c.id] || []).map((v) => v.id)));
+      state.ids = state.ids.filter((id) => !specVids.has(id));
+    }
+    const s = focusState(cfg);
+    if (s) api.storage.local.set({ [K.focus]: s }).catch(() => {});
+  };
   ctx.onConfig(writeState);
 
   const whenReady = async () => {
@@ -590,14 +645,23 @@ export function initVideos(ctx) {
           // blocked: videos that failed the screen, a second check.
           const chs = channels.filter(c => c.bands?.includes(band) && CH_RE.test(c.id) &&
             (!specialistIds.has(c.id) || (ctx.getConfig()?.bibleAllowed && older(band) && builtin[c.id]?.some(v => optional(c,v)))));
-          const ids = [...chs.flatMap((c) => (builtin[c.id] || []).filter(v => specialistIds.has(c.id) ? optional(c,v) : suitable(v,band,lang)).map(v => v.id)),
-            ...permittedValues(band,lang).filter((x) => x && Array.isArray(x.bands) && x.bands.includes(band)).map((x) => x.id)];
+          const ft = topicFilter();
+          const ids = [...chs.flatMap((c) => (builtin[c.id] || []).filter(v => (specialistIds.has(c.id) ? optional(c,v) : suitable(v,band,lang)) && !unwanted(ft,v)).map(v => v.id)),
+            ...permittedValues(band,lang).filter((x) => x && Array.isArray(x.bands) && x.bands.includes(band) && !unwanted(ft,x)).map((x) => x.id)];
+          const cfg = ctx.getConfig();
           return {
             channels: chs.map((c) => ({ id: c.id, handle: c.handle || '', name: c.name || '' })),
-            videos: [...new Set(ids.filter((id) => typeof id === 'string' && ID_RE.test(id)))],
+            // An old review closes the list; a parent can still allow one video (checksReady keeps that question open).
+            videos: !offers() ? [] : [...new Set(ids.filter((id) => typeof id === 'string' && ID_RE.test(id)))],
             blocked, screenedOnly: true, checksReady,
+            ageBand: band, youtubeMode: cfg?.band?.youtubeMode || 'focus',
           };
         }
+        // An empty shelf leads to the lessons on the new tab page. They work without the internet.
+        case 'kg:focus:lesson':
+          if (!sender.tab || sender.frameId !== 0) return { ok:false };
+          await api.tabs.update(sender.tab.id, { url:api.runtime.getURL('pages/newtab.html') });
+          return { ok:true };
         case 'kg:focus:i18n': return { strings: await strings(String(msg.lang || (ctx.getConfig() || {}).lang || 'en')) };
         case 'kg:focus:state': return focusState(ctx.getConfig()) || { focusMode: true, ageBand: '9-12', youtubeMode: 'focus', kids: true, social: 'block', lang: 'en' };
         default: return { error: 'unknown' };

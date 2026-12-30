@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixedClock, LOCAL_CLOCK, limitsOn, nightBedtime, bedtimeNow, isBedtimeSched, isHomeworkAt, isPausedAt, isWeekendDay, isWeekendNight } from '../../ext/background/schedule.js';
 import { searchQuery, cleanSearch, MAX_SEARCH_LEN } from '../../ext/background/searches.js';
-import { emptyUsage, addSearch, takeReport, settleReport, MAX_PENDING_SEARCHES } from '../../ext/background/usage.js';
+import { emptyUsage, takeReport, settleReport } from '../../ext/background/usage.js';
 import { buildRules, reasonFor, RULE_ID } from '../../ext/background/guard.js';
 
 // The agent's clock: UTC+04:00. 2026-11-02 is a Monday.
@@ -98,16 +98,12 @@ test('search words from each engine (address only)', () => {
   assert.equal(cleanSearch('  A\tb\nC  '), 'a b c');
 });
 
-test('searches go with the next usage report and leave after it', () => {
-  let u = emptyUsage('2026-11-04');
-  delete u.pending.searches; // a 0.2.2 usage object from storage
-  u = addSearch(u, 'volcano');
-  u = addSearch(u, 'volcano');
-  u = addSearch(u, null);
-  assert.deepEqual(takeReport(u).searches, { volcano: 2 });
-  for (let i = 0; i < 80; i++) addSearch(u, `q${i}`);
-  assert.equal(Object.keys(u.pending.searches).length, MAX_PENDING_SEARCHES);
-  assert.equal(Object.keys(takeReport(u).searches).length, 20, 'at most 20 a report (the agent takes 20)');
+test('ordinary usage never replays legacy search text, including after restore', () => {
+  const u = emptyUsage('2026-11-04');
+  u.pending.searches = Object.fromEntries(Array.from({length:80}, (_,i) => ['q'+i, 2]));
+  u.pending.browseSec = 30;
+  assert.equal(takeReport(u).searches, undefined);
+  assert.equal(takeReport(u).browseSec, 30);
   settleReport(u, '2026-11-04');
   assert.equal(takeReport(u).searches, undefined, 'none left after the report');
 });

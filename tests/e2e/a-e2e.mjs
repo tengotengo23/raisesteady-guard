@@ -354,7 +354,7 @@ try {
     for (const pg of ['popup', 'options']) {
       await p.goto(`${ORIGIN}/pages/${pg}.html`, { waitUntil: 'networkidle0' });
       const txt = await p.evaluate(() => document.body.innerText);
-      check(`${pg} shows the privacy line`, txt.includes('Nothing is sent to RaiseSteady.'), pg);
+      check(`${pg} shows the privacy line`, txt.includes('Guard keeps activity reports on this computer.') && txt.includes('DNS'), pg);
     }
     await p.close();
   }

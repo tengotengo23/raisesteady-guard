@@ -51,20 +51,27 @@ type Bedtime struct {
 
 // Settings are what the parent controls for one protected account.
 type Settings struct {
-	Band         string   `json:"band"`
-	BrowseMin    int      `json:"browseMin"`
-	VideoMin     int      `json:"videoMin"`
-	Bedtime      Bedtime  `json:"bedtime"`
-	Allow        []string `json:"allow"`
-	Block        []string `json:"block"`
-	FocusMode    bool     `json:"focusMode"`
-	Adblock      bool     `json:"adblock"`
-	ShowPlayback bool     `json:"showPlayback,omitempty"`
-	FinishSelf   bool     `json:"finishSelf,omitempty"`
-	TutorEnabled bool     `json:"tutorEnabled,omitempty"`
-	BlockAI      bool     `json:"blockAI,omitempty"`
-	ScreenedOnly bool     `json:"screenedOnly,omitempty"`
-	BibleAllowed bool     `json:"bibleAllowed,omitempty"`
+	OptIn         map[string]bool `json:"optionalTopics,omitempty"`
+	PauseRevision int             `json:"pauseRevision,omitempty"`
+	ReturnMinutes int             `json:"returnMinutes,omitempty"`
+	Band          string          `json:"band"`
+	BrowseMin     int             `json:"browseMin"`
+	VideoMin      int             `json:"videoMin"`
+	Bedtime       Bedtime         `json:"bedtime"`
+	Allow         []string        `json:"allow"`
+	Block         []string        `json:"block"`
+	FocusMode     bool            `json:"focusMode"`
+	Adblock       bool            `json:"adblock"`
+	ShowPlayback  bool            `json:"showPlayback,omitempty"`
+	FinishSelf    bool            `json:"finishSelf,omitempty"`
+	TutorEnabled  bool            `json:"tutorEnabled,omitempty"`
+	StudyEnabled  bool            `json:"studyEnabled,omitempty"`
+	StudyOnline   bool            `json:"studyOnline,omitempty"`
+	StudyStarted  int64           `json:"studyStarted,omitempty"`
+	LessonsErased int64           `json:"lessonsErased,omitempty"` // when a parent last erased the learning record (P2-418)
+	BlockAI       bool            `json:"blockAI,omitempty"`
+	ScreenedOnly  bool            `json:"screenedOnly,omitempty"`
+	BibleAllowed  bool            `json:"bibleAllowed,omitempty"`
 	// FamilyDNSOff turns off the AdGuard DNS Family resolver for this account
 	// (zero value = on, so older config files keep it on).
 	FamilyDNSOff bool `json:"familyDnsOff,omitempty"`
@@ -97,6 +104,8 @@ type Settings struct {
 	CatsOff map[string]bool `json:"catsOff,omitempty"`
 }
 
+var OptionalCats = []string{"nasa", "monuments", "politics"}
+
 // CatKeys are the topic switches the parent can turn off, in page order (P2-294).
 var CatKeys = []string{"identity", "violence", "origins", "occult", "bait"}
 
@@ -105,6 +114,9 @@ func (s Settings) Cats() map[string]bool {
 	m := make(map[string]bool, len(CatKeys))
 	for _, k := range CatKeys {
 		m[k] = !s.TopicsOff && !s.CatsOff[k]
+	}
+	for _, k := range OptionalCats {
+		m[k] = !s.TopicsOff && s.OptIn[k]
 	}
 	return m
 }
@@ -184,9 +196,10 @@ type Config struct {
 	FirefoxFromFile bool `json:"firefoxFromFile,omitempty"`
 	// SetupPending is true from the moment the package is installed until the
 	// parent finishes the first-run setup (terms, age, PIN) on the parent page
-	// or in the terminal. The browser policies already apply; the PIN is not
-	// set and the time limits and bedtime have not started.
+	// or in the terminal. Fresh installations defer protection until then.
 	SetupPending bool `json:"setupPending,omitempty"`
+	// SetupOwner is the installing Linux user's uid, used only during setup.
+	SetupOwner string `json:"setupOwner,omitempty"`
 	// DevUpdateURL is used with the dev id when no store id is known.
 	DevUpdateURL string `json:"devUpdateUrl,omitempty"`
 	// UTCOffsetMin is the fixed clock of the agent (minutes east of UTC),
@@ -456,7 +469,7 @@ func (c Config) Clone() Config {
 // WriteFileAtomic writes data to a temporary file next to path and renames it.
 func WriteFileAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, ".tmp-*")
+	f, err := os.CreateTemp(dir, tempPrefix+"*")
 	if err != nil {
 		return err
 	}
@@ -479,7 +492,7 @@ func WriteFileAtomic(path string, data []byte) error {
 		os.Remove(tmp)
 		return err
 	}
-	return nil
+	return SyncDir(dir)
 }
 
 // LoadJSON reads path into v.

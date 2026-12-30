@@ -14,17 +14,20 @@ export function browserName() {
   if (globalThis.navigator && navigator.brave) return 'brave';
   if (/Vivaldi/.test(ua) || /Vivaldi/.test(brands)) return 'vivaldi';
   if (/YaBrowser\//.test(ua) || /Yandex/.test(brands)) return 'yandex';
+  // Chrome and Chromium share the store id and the Chrome/ UA token.
+  // Only separate them where Linux can actually identify Chromium.
+  if (/Linux/.test(ua) && /Chromium/.test(brands) && !/Google Chrome/.test(brands)) return 'chromium';
   return 'chrome';
 }
 
 export function createAgent({ api, getConfig, fetchImpl = (...a) => fetch(...a) }) {
   let online = null; // null = unknown
 
-  async function call(method, path, body) {
+  async function call(method, path, body, timeout = TIMEOUT_MS) {
     const cfg = getConfig();
     if (!cfg || cfg.standalone || !cfg.agentToken || !cfg.agentPort) return null;
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+    const timer = setTimeout(() => ctl.abort(), timeout);
     try {
       const res = await fetchImpl(`http://127.0.0.1:${cfg.agentPort}${path}`, {
         method,
@@ -58,6 +61,7 @@ export function createAgent({ api, getConfig, fetchImpl = (...a) => fetch(...a) 
 
   return {
     isOnline: () => online,
+    async child() {const r=await call('POST','/v1/child',{});return r?.ok?r.data:null;},
     async state() { const r = await call('GET', '/v1/state'); return r && r.ok ? r.data : null; },
     /** Reports usage; returns the agent state, or null when offline. */
     async usage(report) {
@@ -74,6 +78,10 @@ export function createAgent({ api, getConfig, fetchImpl = (...a) => fetch(...a) 
       return { ok: !!(r.ok && r.data && r.data.ok), locked: r.status === 429 || !!(r.data && r.data.locked) };
     },
     // Discard offline attempts. Never add a learning event to the browsing queue.
+    async study(turn) {
+      const result = await call('POST','/v1/study',turn,18500);
+      return result?.ok ? result.data : null;
+    },
     async tutor(skill, event) {
       const r = await call('POST', '/v1/tutor', { skill, event });
       return r?.ok ? r.data : null;
@@ -89,6 +97,23 @@ export function createAgent({ api, getConfig, fetchImpl = (...a) => fetch(...a) 
       const r = await call('POST', '/v1/request', body);
       if (!r) return { ok: false, offline: true };
       return { ok: !!(r.ok && r.data && r.data.ok), dup: !!(r.data && r.data.dup) };
+    },
+    /** What happened to this exact request (P2-416): {state, remainingMs?}, or null when the agent is away or older. */
+    async requestState(body) {
+      const r = await call('POST', '/v1/request-state', body);
+      return r && r.ok && r.data && typeof r.data.state === 'string' ? r.data : null;
+    },
+    /** Use a page allowed once (P2-418): {ok:true, domain, remainingMs} | {ok:false, reason} | null when the agent is away. */
+    async pageOpen(ref) {
+      const r = await call('POST', '/v1/page-open', { ref });
+      if (!r) return null;
+      if (r.status === 400 || r.status === 403) return { ok: false, reason: 'gone' };
+      return r.data && typeof r.data.ok === 'boolean' ? r.data : null;
+    },
+    /** The child left the page or its time ended: the agent forgets the permission. */
+    async pageEnd(ref) {
+      const r = await call('POST', '/v1/page-end', { ref });
+      return !!(r && r.ok);
     },
     async event(ev) {
       const r = await call('POST', '/v1/event', ev);

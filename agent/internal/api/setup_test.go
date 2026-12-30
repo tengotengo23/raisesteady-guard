@@ -36,6 +36,7 @@ func waitingRig(t *testing.T) *rig {
 		t.Fatal(err)
 	}
 	r.s.WholeComputer = true
+	r.s.SetupAllowed = func(string, int, string) bool { return true }
 	return r
 }
 
@@ -47,6 +48,26 @@ func setupForm(b *browser) url.Values {
 	return url.Values{"csrf": {b.csrf()}, "lang": {"en"}, "agree": {"yes"}, "band": {"9-12"}, "pinNew": {"2468"}, "pinAgain": {"2468"}, "dns": {"on"}}
 }
 
+func TestSetupChecksInstallingAccountOnBothRequests(t *testing.T) {
+	r := waitingRig(t)
+	r.cfg.SetupOwner = "1001"
+	b := newBrowser(t, r)
+	b.send("GET", "/parent", nil, "")
+	form := setupForm(b)
+	r.s.SetupAllowed = func(_ string, _ int, owner string) bool { return owner == "1002" }
+	w := newBrowser(t, r).send("GET", "/parent", nil, "")
+	if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "pinNew") {
+		t.Fatal("another account received the setup form")
+	}
+	if w := b.send("POST", "/parent/setup", form, ""); w.Code != http.StatusForbidden || r.saves != 0 {
+		t.Fatal("the form cookie and CSRF token must not replace account verification")
+	}
+	r.s.SetupAllowed = nil
+	if w := b.send("POST", "/parent/setup", form, ""); w.Code != http.StatusForbidden || !r.cfg.SetupPending {
+		t.Fatal("missing OS verification must fail closed")
+	}
+}
+
 func TestSetupPageIsAllThereIsWhileWaiting(t *testing.T) {
 	r := waitingRig(t)
 	b := newBrowser(t, r)
@@ -56,7 +77,7 @@ func TestSetupPageIsAllThereIsWhileWaiting(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 	for _, want := range []string{
-		"<title>Set up RaiseSteady Guard", `action="/parent/setup"`, "Browsers take the safe settings (safe search, the family filter, no private windows) when they next start.",
+		"<title>Set up RaiseSteady Guard", `action="/parent/setup"`, "Protection starts when you finish setup.", "Close this page to cancel",
 		"NO GUARANTEES", `name="agree" value="yes" required>`, "I have read the terms and I agree.",
 		`<option value="">Choose the age</option>`, `<option value="3-5">`, `<option value="6-8">`, `<option value="9-12">`, `<option value="13-15">`, `<option value="16-17">`,
 		`name="pinNew"`, `name="pinAgain"`, `pattern="[0-9]{4,8}"`,
@@ -283,7 +304,7 @@ func TestSetupFinishes(t *testing.T) {
 		t.Fatalf("no new session after the setup: %+v", c)
 	}
 	page := b.send("GET", loc, nil, "").Body.String()
-	for _, want := range []string{"The setup is finished and the limits apply now.", "Log out", `action="/parent/save"`, "Your browser is managed by your organization"} {
+	for _, want := range []string{"Setup saved. Close and reopen each browser, then check its protection below.", "Log out", `action="/parent/save"`, "Your browser is managed by your organization"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the settings page after setup lacks %q", want)
 		}

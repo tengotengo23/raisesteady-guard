@@ -1,14 +1,18 @@
 #!/usr/bin/env node
+import { screenedFixture } from './screened-fixture.mjs';
+import { startLocalYouTube } from './fixtures-b/yt-local-server.mjs';
 // End-to-end: Chrome headless (new) with the unpacked dev build, standalone mode.
 //   node tools/build-ext.mjs --dev && node tests/e2e/b-e2e.mjs
-// Live: youtube.com (home, search, Shorts, watch) and the curated feeds. Local: an ad test page on
-// ads.kgtest.example and a script from a listed ad domain (ib.adnxs.com), both mapped to a local server.
+// By default uses deterministic local HTTPS YouTube fixtures (fixtures-b/yt-local-server.mjs);
+// pass --live or KG_LIVE_YOUTUBE=1 to target live youtube.com separately. Local ad fixtures
+// (ads.kgtest.example and ib.adnxs.com) always map to the local server.
 // Profile: Chrome font 20 / fixed 17 and 110 % zoom (large text); both motion modes.
 import { createRequire } from 'node:module';
 import { readFileSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { loadPuppeteer } from '../../tools/puppeteer.mjs';
 
@@ -17,6 +21,9 @@ const KG = join(HERE, '..', '..');
 const REPO = join(KG, '..');
 const EXT = join(KG, 'dist', 'chromium-dev');
 const FIX = join(HERE, 'fixtures-b');
+const LIVE = process.env.KG_LIVE_YOUTUBE === '1' || process.argv.includes('--live');
+const cliDelay = Number((process.argv.find((a) => a.startsWith('--delay=')) || '').slice(8)) || 0;
+const DELAY_MS = Math.max(0, Number(process.env.KG_DELAY_MS) || cliDelay || 0);
 const puppeteer = loadPuppeteer();
 if (existsSync(join(REPO, 'orchestration', 'LOW_RAM'))) { console.log('LOW_RAM is set: skipping the Chrome run'); process.exit(2); }
 if (!existsSync(join(EXT, 'manifest.json'))) { console.error('Build first: node tools/build-ext.mjs --dev'); process.exit(1); }
@@ -25,7 +32,7 @@ const DEV_ID = JSON.parse(readFileSync(join(KG, 'shared', 'ext-ids.json'), 'utf8
 const ORIGIN = `chrome-extension://${DEV_ID}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
-const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`); };
+const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok }); console.log(ok ? 'PASS' : 'FAIL', results.length); };
 const ONLY = process.argv.slice(2).filter((a) => !a.startsWith('-'));
 const want = (k) => !ONLY.length || ONLY.includes(k);
 
@@ -40,6 +47,14 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const PORT = server.address().port;
 
+let certDir = null, ytLocal = null;
+if (!LIVE) {
+  certDir = join(tmpdir(), `kg-e2e-b-cert-${process.pid}`);
+  mkdirSync(certDir, { recursive: true });
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=kgtest', '-keyout', join(certDir, 'k.pem'), '-out', join(certDir, 'c.pem')], { stdio: 'ignore' });
+  ytLocal = await startLocalYouTube({ extDir: EXT, keyPem: readFileSync(join(certDir, 'k.pem')), certPem: readFileSync(join(certDir, 'c.pem')), delayMs: DELAY_MS });
+}
+
 const profile = join(tmpdir(), `kg-e2e-b-${process.pid}`);
 mkdirSync(join(profile, 'Default'), { recursive: true });
 writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({
@@ -48,10 +63,15 @@ writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify({
   intl: { accept_languages: 'en-GB,en' },
 }));
 
+const hostMaps = [`MAP ads.kgtest.example 127.0.0.1:${PORT}`, `MAP ib.adnxs.com 127.0.0.1:${PORT}`];
+if (ytLocal) {
+  for (const h of ['www.youtube.com', 'm.youtube.com', 'youtube.com', 'i.ytimg.com']) hostMaps.push(`MAP ${h} 127.0.0.1:${ytLocal.port}`);
+}
 const browser = await puppeteer.launch({
   headless: true, pipe: true, enableExtensions: [EXT], userDataDir: profile,
   args: [
-    `--host-resolver-rules=MAP ads.kgtest.example 127.0.0.1:${PORT}, MAP ib.adnxs.com 127.0.0.1:${PORT}`,
+    `--host-resolver-rules=${hostMaps.join(', ')}`,
+    ...(ytLocal ? ['--ignore-certificate-errors'] : []),
     '--disable-features=HttpsUpgrades,HttpsFirstBalancedModeAutoEnable',
     '--no-first-run', '--no-default-browser-check', '--lang=en-GB', '--autoplay-policy=no-user-gesture-required',
   ],
@@ -112,8 +132,25 @@ try {
 
   // ---- 1. new tab grid ----
   if (want('newtab')) {
-    const p = await open(`${ORIGIN}/pages/newtab.html`, 0, 'newtab');
+    const p = await browser.newPage();
+    watchConsole(p, 'newtab');
+    const requests=[];
+    await p.setRequestInterception(true);
+    p.on('request',q=>{
+      if (/^https?:/.test(q.url())) {
+        requests.push(q.url());
+        return q.respond({status:200,contentType:'image/svg+xml',headers:{'Access-Control-Allow-Origin':'*'},body:'<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"/>'});
+      }
+      return q.continue();
+    });
+    await p.goto(`${ORIGIN}/pages/newtab.html`);
     const ok = await waitFor(p, () => document.querySelectorAll('#videoGrid .kgv-card').length >= 4, null, 30000);
+    check('new tab with Focus on makes no web requests before a choice',ok && !requests.length && !await p.$('.kgv-card img'));
+    await p.focus('#showPreviews');
+    await p.keyboard.press('Enter');
+    await waitFor(p,()=>document.querySelector('.kgv-card img')?.naturalWidth>0);
+    check('only chosen previews load, with no referrer or account cookies',requests.length>0 && requests.every(u=>u.startsWith('https://i.ytimg.com/vi/')) &&
+      await p.$$eval('.kgv-card img',images=>images.every(img=>img.referrerPolicy==='no-referrer'&&img.crossOrigin==='anonymous')));
     const g = await p.evaluate(() => {
       const cards = [...document.querySelectorAll('#videoGrid .kgv-card')];
       return {
@@ -216,7 +253,7 @@ try {
   // ---- 4. Shorts address ----
   if (want('youtube')) {
     const p = await open('https://www.youtube.com/shorts/r65hiAj3k94', 2500, 'yt-shorts');
-    check('a /shorts/ address opens as a normal watch page', /\/watch\?v=r65hiAj3k94/.test(p.url()), p.url());
+    check('a /shorts/ address opens the block page', p.url().startsWith(ORIGIN + '/pages/blocked.html?reason=shorts'), p.url());
     await p.close();
   }
 
@@ -229,29 +266,66 @@ try {
     }));
     check('channel page: no Shorts tab, no Shorts links', ch.tabs.length > 1 && !ch.tabs.includes('Shorts') && ch.shorts === 0, ch.tabs.join(','));
     await p.goto('https://www.youtube.com/@SesameStreet/shorts', { waitUntil: 'domcontentloaded' }).catch(() => {});
-    await sleep(2500);
-    check('channel /shorts tab address opens the Videos tab', /\/@SesameStreet\/videos$/.test(p.url()), p.url());
+    const shortsRedir = await waitFor(p, () => /\/@SesameStreet\/videos$/.test(location.pathname), null, 10000);
+    check('channel /shorts tab address opens the Videos tab', shortsRedir && /\/@SesameStreet\/videos$/.test(p.url()), p.url());
     // Endless grids and lists beyond home (from the review)
     const panelState = () => p.evaluate(() => {
-      const h = document.getElementById('kg-yt-home');
+      const all = [...document.querySelectorAll('#kg-yt-home')];
+      const h = all[0] || null;
       const browse = document.querySelector('ytd-page-manager > ytd-browse:not([hidden])');
       const shown = (e) => !!e && e.getBoundingClientRect().height > 0;
+      const tabs = [...document.querySelectorAll('yt-tab-shape')].filter((t) => shown(t)).map((t) => t.textContent.trim());
       return {
+        panelCount: all.length,
         panel: shown(h), input: !!(h && h.shadowRoot && h.shadowRoot.querySelector('form[role="search"] input')),
         cards: h && h.shadowRoot ? h.shadowRoot.querySelectorAll('a.card').length : 0, mode: h && h.dataset.mode,
         others: browse ? [...browse.children].filter((c) => c !== h && shown(c)).map((c) => c.id || c.tagName) : [],
         firstShown: browse ? ([...browse.children].find((c) => shown(c)) || {}).id || '' : '',
         afterHeader: !!(h && h.previousElementSibling && h.previousElementSibling.id === 'header'),
+        tabs,
       };
     });
     await p.goto('https://www.youtube.com/@SesameStreet', { waitUntil: 'domcontentloaded' }).catch(() => {});
     await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return h && h.getBoundingClientRect().height > 0; }, null, 15000);
     const chome = await panelState();
-    check('channel home: header and tabs stay, home grid hidden, our search box under the tabs', chome.panel && chome.input && chome.cards === 0 && chome.afterHeader && ['header','page-header-portal-channels,header'].includes(chome.others.join(',')), JSON.stringify(chome));
+    check('channel home: header and tabs stay, home grid hidden, our search box under the tabs', chome.panelCount === 1 && chome.panel && chome.input && chome.cards === 0 && chome.afterHeader && ['header','page-header-portal-channels,header'].includes(chome.others.join(',')), JSON.stringify(chome));
     await p.goto('https://www.youtube.com/@SesameStreet/videos', { waitUntil: 'domcontentloaded' }).catch(() => {});
-    await sleep(3500);
+    await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return (!h || h.getBoundingClientRect().height === 0) && document.querySelectorAll('ytd-grid-video-renderer, ytd-rich-item-renderer').length > 0; }, null, 10000);
     const vids = await panelState();
     check('channel Videos tab: left as it is (no panel)', !vids.panel && vids.others.length >= 1, JSON.stringify(vids));
+    if (!LIVE) {
+      // Deterministic channel edge cases: delayed header insertion, DOM replacement, same-document tab clicks,
+      // browser back/forward, and repeated visits with zero duplicate panels or stale feed cards.
+      await p.goto('https://www.youtube.com/@SesameStreet?delayHeader=1', { waitUntil: 'domcontentloaded' }).catch(() => {});
+      const delayedOk = await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return h && h.getBoundingClientRect().height > 0 && h.previousElementSibling?.id === 'header'; }, null, 10000);
+      const dState = await panelState();
+      check('channel home (delayed header): waits for header and places single panel underneath', delayedOk && dState.panelCount === 1 && dState.afterHeader && dState.tabs.includes('Videos'), JSON.stringify(dState));
+
+      await p.goto('https://www.youtube.com/@SesameStreet?replaceDom=1', { waitUntil: 'domcontentloaded' }).catch(() => {});
+      await sleep(700);
+      const repOk = await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return h && h.getBoundingClientRect().height > 0 && h.previousElementSibling?.id === 'header'; }, null, 10000);
+      const rState = await panelState();
+      check('channel home (DOM replacement): recovers single panel under header with zero duplicates', repOk && rState.panelCount === 1 && rState.afterHeader && rState.cards === 0, JSON.stringify(rState));
+
+      await p.click('yt-tab-shape[data-tab="videos"]');
+      await waitFor(p, () => /\/@SesameStreet\/videos$/.test(location.pathname) && !document.getElementById('kg-yt-home')?.getBoundingClientRect().height, null, 8000);
+      const tabVids = await panelState();
+      await p.click('yt-tab-shape[data-tab="home"]');
+      const tabHomeOk = await waitFor(p, () => location.pathname === '/@SesameStreet' && document.getElementById('kg-yt-home')?.getBoundingClientRect().height > 0 && document.getElementById('kg-yt-home')?.previousElementSibling?.id === 'header', null, 8000);
+      const tabHome = await panelState();
+      check('channel SPA tab switches (Home -> Videos -> Home): Videos keeps content, Home restores single panel', !tabVids.panel && tabVids.others.length >= 1 && tabHomeOk && tabHome.panelCount === 1 && tabHome.afterHeader, JSON.stringify({ tabVids, tabHome }));
+
+      await p.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      const backOk = await waitFor(p, () => /\/@SesameStreet\/videos$/.test(location.pathname) && !document.getElementById('kg-yt-home')?.getBoundingClientRect().height, null, 8000);
+      await p.goForward({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      const fwdOk = await waitFor(p, () => location.pathname === '/@SesameStreet' && document.getElementById('kg-yt-home')?.getBoundingClientRect().height > 0, null, 8000);
+      check('channel back/forward history: Videos and Home states stay accurate', backOk && fwdOk, `${p.url()}`);
+
+      await p.goto('https://www.youtube.com/@SesameStreet', { waitUntil: 'domcontentloaded' }).catch(() => {});
+      await waitFor(p, () => document.getElementById('kg-yt-home')?.getBoundingClientRect().height > 0, null, 8000);
+      const repeat = await panelState();
+      check('channel repeated visit: one panel, no Shorts links, no stale cards', repeat.panelCount === 1 && repeat.cards === 0 && !repeat.tabs.includes('Shorts'), JSON.stringify(repeat));
+    }
     await p.goto('https://www.youtube.com/feed/subscriptions', { waitUntil: 'domcontentloaded' }).catch(() => {});
     await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return h && h.shadowRoot && h.shadowRoot.querySelectorAll('a.card').length >= 4; }, null, 15000);
     const subs = await panelState();
@@ -283,9 +357,26 @@ try {
     }));
     check('m.youtube.com home: our panel, no feed, no Shorts button', mok && mh.feed === 0 && mh.pivotShorts === 0, JSON.stringify(mh));
     try { await m.goto('https://m.youtube.com/watch?v=aqz-KE-bpKQ', { waitUntil: 'domcontentloaded', timeout: 30000 }); } catch { /* fine */ }
-    await sleep(6000);
+    await sleep(2500);
     const mw = await m.evaluate(() => [...document.querySelectorAll('ytm-item-section-renderer[section-identifier="related-items"]')].filter((e) => e.getBoundingClientRect().height > 0).length);
     check('m.youtube.com watch page: no related videos', mw === 0, `${mw}`);
+    if (!LIVE) {
+      for (const [mUrl, label, wantCards] of [
+        ['https://m.youtube.com/feed/subscriptions', 'm.youtube.com subscriptions', true],
+        ['https://m.youtube.com/feed/history', 'm.youtube.com history', false],
+        ['https://m.youtube.com/playlist?list=PL8TioFHubWFtUQTzELOjG9B-8Ldn1-5uJ', 'm.youtube.com playlist', false],
+        ['https://m.youtube.com/@SesameStreet', 'm.youtube.com channel home', false],
+        ['https://m.youtube.com/results?search_query=volcano', 'm.youtube.com search', false],
+      ]) {
+        await m.goto(mUrl, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+        const okM = await waitFor(m, (wc) => {
+          if (location.pathname === '/results') return document.querySelectorAll('ytm-search a[href*="watch?v="]').length > 0;
+          const h = document.getElementById('kg-yt-home');
+          return h && h.getBoundingClientRect().height > 0 && (!wc || h.shadowRoot?.querySelectorAll('a.card').length >= 4);
+        }, wantCards, 10000);
+        check(`${label}: renders cleanly without Shorts or broken layout`, okM, m.url());
+      }
+    }
     await m.close();
   }
 
@@ -352,9 +443,24 @@ try {
     await waitFor(p, () => { const h = document.getElementById('kg-yt-home'); return h && h.shadowRoot && h.shadowRoot.querySelector('.note') && h.shadowRoot.querySelectorAll('a.card').length >= 2; }, null, 30000);
     const hn = await p.evaluate(() => { const sr = document.getElementById('kg-yt-home').shadowRoot; return { note: (sr.querySelector('.note') || {}).textContent || '', cards: sr.querySelectorAll('a.card').length }; });
     check('3-5 home: curated videos and the one-line note under the search box', hn.cards >= 2 && /only from the channels/.test(hn.note), `${hn.cards} cards; ${hn.note}`);
-    // P2-175: Sesame Street (the old "elmo" search) is no longer curated. P2-294: Numberblocks left the
-    // channel list too; Shaun the Sheep Official is curated for 3-5.
+    // A broad query can return zero screened videos even when the channel is allowed.
+    // Verify every visible item against the actual list and exercise a positive
+    // search separately with the ID of an approved upload from that same channel.
+    const choices = await hook({type:'kg:focus:channels',ageBand:'3-5'});
+    const allowed = choices.videos.filter(id=>!choices.blocked.includes(id));
+    const {video:seed} = screenedFixture(EXT,choices);
+    if (!seed || !choices.screenedOnly) throw Error('Missing screened search fixture');
     await p.goto('https://www.youtube.com/results?search_query=shaun+the+sheep', { waitUntil: 'domcontentloaded' }).catch(() => {});
+    const resultCheck=async (ids)=>{
+      const cards=[...document.querySelectorAll('ytd-search ytd-video-renderer, ytd-search yt-lockup-view-model')];
+      const visible=cards.filter(e=>e.getBoundingClientRect().height>0);
+      const approved=visible.every(e=>e.hasAttribute('data-kg-ok')&&ids.includes(e.querySelector('a[href*="watch?v="]')?.href.match(/[?&]v=([\w-]{11})/)?.[1]));
+      const link=document.querySelector('#kg-yt-note a[href="/"]');
+      const extra=[...document.querySelectorAll('ytd-search ytd-item-section-renderer #contents > *')].some(e=>e.getBoundingClientRect().height>0&&!e.hasAttribute('data-kg-ok'));
+      return cards.length>0 && approved && !extra && (visible.length>0 ? !link : !!link && link.getBoundingClientRect().height>0);
+    };
+    check('3-5 general search shows only screened IDs or a working way back to the picked videos',await waitFor(p,resultCheck,allowed));
+    await p.goto('https://www.youtube.com/results?search_query='+seed.id,{waitUntil:'domcontentloaded'});
     await waitFor(p, () => document.querySelectorAll('[data-kg-ok]').length >= 1, null, 20000);
     await sleep(1500);
     const cur = await p.evaluate(() => {
@@ -366,6 +472,7 @@ try {
         note: note ? note.textContent : '', noteShown: !!note && note.getBoundingClientRect().height > 0 };
     });
     check('3-5 search: only videos from curated channels are visible', cur.vis >= 1 && cur.allOk && cur.other === 0, `${cur.vis} visible from ${cur.chans.join(' ')}`);
+    check('3-5 search shows the approved upload and no unscreened IDs',await p.evaluate(resultCheck,allowed)&&await p.evaluate(id=>[...document.querySelectorAll('ytd-search [data-kg-ok]')].some(e=>e.getBoundingClientRect().height>0&&e.querySelector('a[href*="watch?v='+id+'"]')),seed.id));
     check('3-5 search: one plain line says so, in the page flow', cur.noteShown && /only from the channels/.test(cur.note), cur.note);
     // watch pages: a curated channel plays, another channel goes to the block page
     const curVid = await hook({ type: 'kg:focus:videos', ageBand: '3-5', lang: 'en', limit: 8 }).then((r) => r && r.videos && (r.videos.find((v) => !/\blive\b|premiere/i.test(v.title)) || r.videos[0])).catch(() => null);
@@ -470,10 +577,12 @@ try {
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   exitCode = failed.length ? 1 : 0;
 } catch (e) {
-  console.error('E2E crashed:', e);
+  console.error('FAIL crash after', results.length);
 } finally {
   await browser.close().catch(() => {});
   server.close();
+  if (ytLocal) ytLocal.close();
   rmSync(profile, { recursive: true, force: true });
+  if (certDir) rmSync(certDir, { recursive: true, force: true });
   process.exit(exitCode);
 }

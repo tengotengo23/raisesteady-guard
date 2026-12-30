@@ -76,6 +76,9 @@ type Lockout struct {
 	Path string
 	Now  func() time.Time
 	mem  lockFile
+	// unsaved: the last change is only in mem (full disk, folder closed), so the
+	// older file must not replace it.
+	unsaved bool
 }
 
 const (
@@ -109,7 +112,7 @@ func (l *Lockout) now() time.Time {
 
 func (l *Lockout) load() lockFile {
 	f := l.mem
-	if l.Path != "" {
+	if l.Path != "" && !l.unsaved {
 		var disk lockFile
 		if err := LoadJSON(l.Path, &disk); err == nil {
 			f = disk
@@ -128,7 +131,9 @@ func (l *Lockout) save(f lockFile) error {
 	if l.Path == "" {
 		return nil
 	}
-	return SaveJSON(l.Path, f)
+	err := SaveJSON(l.Path, f)
+	l.unsaved = err != nil
+	return err
 }
 
 // Verify checks pin for the "local" source (installer, uninstaller).
@@ -150,6 +155,12 @@ func (l *Lockout) VerifyKey(key string, hash PinHash, pin string) (bool, int, ti
 			// A damaged file must not open the lock: one try left.
 			s.Failures = MaxTries - 1
 		}
+	}
+	if s.LockedUntil.Sub(now) > LockFor {
+		// Locked while the clock stood in the future: a quarter of an hour from
+		// now is all that is left. Kept, so that asking again starts nothing anew.
+		s.LockedUntil = now.Add(LockFor)
+		_ = l.save(f)
 	}
 	if now.Before(s.LockedUntil) {
 		return false, 0, s.LockedUntil.Sub(now), ErrLocked

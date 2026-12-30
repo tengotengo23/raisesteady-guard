@@ -23,8 +23,8 @@ const DEV_ID = JSON.parse(readFileSync(join(KG, 'shared', 'ext-ids.json'), 'utf8
 const ORIGIN = `chrome-extension://${DEV_ID}`;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
-const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`); };
-const note = (s) => console.log(`NOTE ${s}`);
+const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok }); console.log(ok ? 'PASS' : 'FAIL', results.length); };
+const note = (s) => console.log('NOTE', results.length);
 
 const profile = join(tmpdir(), `kg-e2e-bs-${process.pid}`);
 mkdirSync(join(profile, 'Default'), { recursive: true });
@@ -174,7 +174,7 @@ try {
   console.log(`\n${results.length - failed.length}/${results.length} passed`);
   exitCode = failed.length ? 1 : 0;
 } catch (e) {
-  console.error('E2E crashed:', e);
+  console.error('FAIL crash after', results.length);
 } finally {
   await browser.close().catch(() => {});
   rmSync(profile, { recursive: true, force: true });

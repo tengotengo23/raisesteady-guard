@@ -69,21 +69,6 @@
           "cost": "free"
         },
         {
-          "title": "TED-Ed",
-          "url": "https://ed.ted.com/",
-          "bands": [
-            "9-12",
-            "13-15",
-            "16-17"
-          ],
-          "desc": {
-            "en": "Short animated lessons on big ideas.",
-            "ka": "მოკლე ანიმაციური გაკვეთილები დიდ იდეებზე.",
-            "ru": "Короткие анимированные уроки о больших идеях."
-          },
-          "cost": "free"
-        },
-        {
           "title": "Duolingo",
           "url": "https://www.duolingo.com/",
           "bands": [
@@ -534,37 +519,6 @@
       },
       "items": [
         {
-          "title": "NASA Space Place",
-          "url": "https://spaceplace.nasa.gov/",
-          "bands": [
-            "6-8",
-            "9-12",
-            "13-15"
-          ],
-          "desc": {
-            "en": "Space and Earth science for kids.",
-            "ka": "კოსმოსისა და დედამიწის მეცნიერება ბავშვებისთვის.",
-            "ru": "Наука о космосе и Земле для детей."
-          },
-          "cost": "free"
-        },
-        {
-          "title": "NASA for Kids and Students",
-          "url": "https://www.nasa.gov/learning-resources/for-kids-and-students/",
-          "bands": [
-            "6-8",
-            "9-12",
-            "13-15",
-            "16-17"
-          ],
-          "desc": {
-            "en": "Games, activities and news from NASA.",
-            "ka": "თამაშები, აქტივობები და სიახლეები NASA-სგან.",
-            "ru": "Игры, задания и новости от NASA."
-          },
-          "cost": "free"
-        },
-        {
           "title": "PhET Simulations",
           "url": "https://phet.colorado.edu/",
           "bands": [
@@ -576,35 +530,6 @@
             "en": "Try science and maths experiments on screen.",
             "ka": "სცადეთ მეცნიერებისა და მათემატიკის ექსპერიმენტები ეკრანზე.",
             "ru": "Проводите опыты по науке и математике на экране."
-          },
-          "cost": "free"
-        },
-        {
-          "title": "National Geographic Kids",
-          "url": "https://kids.nationalgeographic.com/",
-          "bands": [
-            "6-8",
-            "9-12",
-            "13-15"
-          ],
-          "desc": {
-            "en": "Animals, places and amazing facts.",
-            "ka": "ცხოველები, ადგილები და გასაოცარი ფაქტები.",
-            "ru": "Животные, места и удивительные факты."
-          },
-          "cost": "free"
-        },
-        {
-          "title": "Science News Explores",
-          "url": "https://www.snexplores.org/",
-          "bands": [
-            "13-15",
-            "16-17"
-          ],
-          "desc": {
-            "en": "Science news written for young readers.",
-            "ka": "სამეცნიერო სიახლეები ახალგაზრდა მკითხველისთვის.",
-            "ru": "Научные новости для юных читателей."
           },
           "cost": "free"
         },

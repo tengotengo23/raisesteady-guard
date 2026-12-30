@@ -12,14 +12,20 @@
 <body>
 <main class="bp-main">
   <article class="kg-card bp-card kg-enter" aria-live="polite">
-    <div id="art" class="bp-art" aria-hidden="true"></div>
+    <p class="kg-brand" id="brand"></p>
     <h1 id="title"></h1>
     <p id="body" class="kg-muted"></p>
     <p id="site" hidden></p>
+    <details id="quietHelp">
+      <summary data-i18n="quietTitle"></summary>
+      <p data-i18n="quietBody"></p>
+    </details>
     <section id="sos" class="bp-sos" hidden>
       <p id="sosLine" class="bp-help" aria-live="polite"></p>
       <label class="bp-sos-pick"><span data-i18n="sosCountry"></span> <select id="sosCountry" class="kg-input"></select></label>
     </section>
+
+    <p id="retry" hidden><button id="retryBtn" type="button" class="kg-btn" data-i18n="helpRetry"></button></p>
 
     <section id="finishBox" class="bp-finish" hidden>
       <button id="finishBtn" type="button" class="kg-btn" aria-describedby="finishHint"></button>
@@ -53,6 +59,7 @@
       </div>
       <p id="bedAsk" class="kg-muted" hidden data-i18n="bedAsk"></p>
       <form id="req" class="bp-req" autocomplete="off" novalidate hidden>
+        <p id="pageWhy" class="kg-muted" hidden></p>
         <label class="kg-label" for="reqNote" data-i18n="reqNoteLabel"></label>
         <input id="reqNote" class="kg-input" type="text" maxlength="140" autocomplete="off" spellcheck="true">
         <button id="reqBtn" class="kg-btn" type="submit" data-i18n="askParent"></button>

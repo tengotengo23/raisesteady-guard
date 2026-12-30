@@ -250,18 +250,20 @@ function fakeExtension(files) {
   const ask = (msg) => new Promise((res) => listener(msg, { id: 'me' }, res));
   return { ask, asked, removed, cleared, restore: () => { globalThis.fetch = realFetch; } };
 }
+// Dated today: since P2-418 (G13) a review without a date, or older than 180 days, offers nothing.
+const AT = new Date().toISOString();
 const shipped = (screened) => ({
   'data/channels.json': { channels: [
     { id: A, bands: ['9-12'], lang: 'en', kind: 'learn', pri: 2 },
     { id: B, bands: ['9-12'], lang: 'en', kind: 'learn', pri: 0 },
     { id: C, bands: ['9-12'], lang: 'en', kind: 'learn', pri: 0 },
   ] },
-  'data/videos.json': { ...(screened ? { screened: { version: SCREEN_VERSION, suspended: [C], drop: [vid('xa', 9)] } } : {}), channels: {
+  'data/videos.json': { ...(screened ? { screened: { version: SCREEN_VERSION, at: AT, suspended: [C], drop: [vid('xa', 9)] } } : {}), channels: {
     [A]: Array.from({ length: 6 }, (_, i) => ({ id: vid('aa', i), title: `A ${i}`, channel: 'A', published: '2026-12-01' })),
     [B]: Array.from({ length: 6 }, (_, i) => ({ id: vid('bb', i), title: `B ${i}`, channel: 'B', published: '2026-12-01' })),
     [C]: Array.from({ length: 6 }, (_, i) => ({ id: vid('cc', i), title: `C ${i}`, channel: 'C', published: '2026-12-01' })),
   } },
-  'data/values-videos.json': { ...(screened ? { screened: { version: SCREEN_VERSION, suspended: [], drop: [vid('xv', 1)] } } : {}), videos: vals('vv', 4) },
+  'data/values-videos.json': { ...(screened ? { screened: { version: SCREEN_VERSION, at: AT, suspended: [], drop: [vid('xv', 1)] } } : {}), videos: vals('vv', 4) },
 });
 
 test('runtime: nothing is asked of YouTube; the grid, the side column and the curated list come from the screened lists only', async () => {
@@ -291,6 +293,20 @@ test('runtime: lists without a screen header are not used at all', async () => {
     const cur = await x.ask({ type: 'kg:focus:channels', ageBand: '9-12' });
     assert.deepEqual(cur.videos, []);
   } finally { x.restore(); }
+});
+
+test('runtime: a screen header without a date offers nothing (P2-418, G13)', async () => {
+  for (const name of ['data/videos.json', 'data/values-videos.json']) {
+    const files = shipped(true);
+    delete files[name].screened.at;
+    const x = fakeExtension(files);
+    try {
+      const grid = await x.ask({ type: 'kg:focus:videos', ageBand: '9-12', lang: 'en', limit: 12 });
+      assert.deepEqual(grid.videos, [], name);
+      const cur = await x.ask({ type: 'kg:focus:channels', ageBand: '9-12' });
+      assert.deepEqual(cur.videos, [], name);
+    } finally { x.restore(); }
+  }
 });
 
 test('runtime: curated 3-5 pages get every screened id and nothing else; blocked ids and suspended channels never show (review M2, S1, N4)', async () => {

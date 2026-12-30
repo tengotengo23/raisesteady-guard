@@ -68,6 +68,9 @@ func dataDir() string { return "/var/lib/raisesteady-guard" }
 
 const adminHint = "Please run this with sudo."
 
+// canResetPin: sudo can remove Guard without the PIN, so it may replace the PIN too.
+const canResetPin = true
+
 // Linux browsers read policies for the whole computer, so every person's
 // account is protected.
 func checkAccounts(s string) (string, error) {

@@ -6,7 +6,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIST="$ROOT/dist"
-VERSION="${KG_VERSION:-0.7.3}"
+VERSION="${KG_VERSION:-0.9.0}"
 
 if [ "${1:-}" != "--skip-agent" ] || [ ! -f "$DIST/raisesteady-guard-agent-amd64.exe" ]; then
   "$ROOT/tools/build-agent.sh" ${KG_AGENT_FLAGS:-}
@@ -24,6 +24,10 @@ winpath() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$
 # The signed file is copied when dist/ has none or an older one (a new signature must reach the installer).
 if [ -f "$ROOT/signed/raisesteady-guard-firefox.xpi" ] && { [ ! -f "$DIST/raisesteady-guard.xpi" ] || [ "$ROOT/signed/raisesteady-guard-firefox.xpi" -nt "$DIST/raisesteady-guard.xpi" ]; }; then
   mkdir -p "$DIST" && cp "$ROOT/signed/raisesteady-guard-firefox.xpi" "$DIST/raisesteady-guard.xpi"
+fi
+if [ -f "$DIST/raisesteady-guard.xpi" ]; then
+  PYTHON="$(command -v python3 || command -v python)"
+  "$PYTHON" -IBS "$ROOT/tools/check-bundle.py" "$DIST/raisesteady-guard.xpi" "$VERSION"
 fi
 echo "Firefox add-on in the installer: $([ -f "$DIST/raisesteady-guard.xpi" ] && echo yes || echo none)"
 

@@ -4,8 +4,8 @@ import { ask, getStatus, el, api } from '../ui/page.js';
 import { blogURL, refreshBlog, cachedPosts } from '../ui/blog.js';
 import { parseFeed, visibleItems, pickText, isStale, localToday, hideId, fetchFeed, RETRY } from '../ui/news.js';
 
+import { CAT_KEYS as CATS, topicSwitches } from '../background/config.js';
 const $ = (id) => document.getElementById(id);
-const CATS = ['identity', 'violence', 'origins', 'occult', 'bait']; // parent switches; sexual content has none
 let t, status, pin = '', settings = null, hasPin = false;
 
 async function main() {
@@ -87,7 +87,8 @@ function showForm(s) {
   $('focusMode').checked = settings.focusMode !== false;
   for (const key of ['blockAI', 'screenedOnly', 'bibleAllowed','finishSelf']) $(key).checked = settings[key] === true;
   $('adblock').checked = settings.adblock !== false;
-  for (const k of CATS) $(`cat-${k}`).checked = settings.topics !== false && !(settings.cats && settings.cats[k] === false);
+  const switches = topicSwitches(settings.cats, settings.topics);
+  for (const k of CATS) $(`cat-${k}`).checked = switches[k];
   $('allow').value = (settings.allow || []).join('\n');
   $('block').value = (settings.block || []).join('\n');
   $('form').hidden = false;

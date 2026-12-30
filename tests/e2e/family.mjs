@@ -24,6 +24,8 @@ try {
       if (u.origin === root && type && /^\/(pages|ui|background|i18n)\/[a-z0-9.-]+$/.test(u.pathname))
         return req.respond({contentType:type+'; charset=utf-8',body:read(u.pathname.slice(1))});
       if (u.origin === root && u.pathname === '/favicon.ico') return req.respond({status:204});
+      if (u.origin === root && /^\/ui\/fonts\/[a-z0-9-]+\.woff2$/.test(u.pathname))
+        return req.respond({contentType:'font/woff2',body:readFileSync(new URL('../../agent/internal/api/web' + u.pathname.slice(3), import.meta.url))});
       requests.push(req.url());
       const headers = { 'access-control-allow-origin':'*' };
       if (u.href === blog) {
@@ -45,6 +47,7 @@ try {
         runtime:{
           getURL:path=>location.origin+'/'+path,
           sendMessage:async msg=>{
+            (window.asked ||= []).push(msg.type);
             if (msg.type === 'kg:core:status') return {standalone:true,hasPin:true,config:{ageBand:'9-12'},bands,used:{browseSec:0,videoSec:0}};
             if (msg.type === 'kg:core:settings-get') return {ok:msg.pin === '2468',settings:{}};
             if (msg.type === 'kg:core:settings-save') { window.saved = msg.settings; return {ok:true,settings:msg.settings}; }
@@ -74,6 +77,22 @@ try {
     await page.$eval('#form',form=>form.requestSubmit());
     await page.waitForFunction(()=>window.saved?.blockAI && window.saved?.screenedOnly && window.saved?.bibleAllowed);
     assert.ok(await page.$('a[href^="mailto:info@raisesteady.com"]'));
+    // Ideas, content reports and private problem reports are drafts in the parent's own email app (P2-418). A local
+    // list stands in for that app, so nothing is sent. Guard hands over an address and a subject and does nothing else.
+    await page.evaluate(()=>{
+      window.drafts = [];
+      document.addEventListener('click',e=>{ const a=e.target.closest('a[href^="mailto:"]'); if (a) { e.preventDefault(); window.drafts.push(a.href); } },true);
+    });
+    const quiet = async () => [requests.length, await page.evaluate(()=>JSON.stringify([window.asked,localStorage.length,location.href]))];
+    const before = await quiet();
+    for (const [key,subject] of [['idea','idea'],['content','content report'],['concern','private report']]) {
+      await page.click('a[data-i18n="'+key+'"]');
+      const draft = new URL(await page.evaluate(()=>window.drafts.at(-1)));
+      assert.equal(draft.protocol+draft.pathname,'mailto:info@raisesteady.com');
+      assert.deepEqual([...draft.searchParams],[['subject','RaiseSteady Guard '+subject]]);
+    }
+    assert.equal(await page.evaluate(()=>window.drafts.length),3);
+    assert.deepEqual(await quiet(),before,lang+' a draft leaves the page, its storage and the network alone');
     assert.ok(await page.$('a[href^="https://github.com/"]'));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth),true,lang+' overflow');
     await page.close();

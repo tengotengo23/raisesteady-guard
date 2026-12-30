@@ -114,10 +114,10 @@ test('dynamic rules: priorities and exclusions', () => {
   assert.equal(new Set(r.map((x) => x.id)).size, r.length, 'unique ids');
 });
 
-test('YouTube Shorts addresses (P2-294): watch page or block page, above Allow and learning paths, below bedtime', () => {
+test('YouTube Shorts addresses (P2-294): always blocked, above Allow and learning paths, below bedtime', () => {
   assert.ok(!buildRules({}).some((x) => x.id === RULE_ID.shorts), 'no rule without the shorts setting');
   const learningPaths = [{ host: 'youtube.com', path: '/shorts/' }];
-  const w = buildRules({ shorts: 'watch', bedtime: true, homework: true, allow: ['youtube.com'], learningPaths });
+  const w = buildRules({ shorts: 'block', bedtime: true, homework: true, allow: ['youtube.com'], learningPaths });
   const by = Object.fromEntries(w.map((x) => [x.id, x]));
   const sh = by[RULE_ID.shorts];
   assert.equal(sh.priority, 270);
@@ -126,12 +126,18 @@ test('YouTube Shorts addresses (P2-294): watch page or block page, above Allow a
   assert.ok(sh.priority > by[RULE_ID.homework].priority);
   assert.ok(sh.priority < by[RULE_ID.bedtime].priority, 'bedtime still wins');
   assert.deepEqual(sh.condition.resourceTypes, ['main_frame']);
-  assert.equal(sh.action.redirect.regexSubstitution, 'https://www.youtube.com/watch?v=\\1');
+  assert.equal(sh.action.redirect.extensionPath, '/pages/blocked.html?reason=shorts');
   const re = new RegExp(sh.condition.regexFilter);
   assert.ok(!/\{\d/.test(sh.condition.regexFilter), 'no counted repeats: Chrome skips a regex over 2KB compiled, and one bad rule rejects the whole dynamic batch');
-  const sub = (u) => u.replace(re, 'https://www.youtube.com/watch?v=$1');
-  assert.equal(sub('https://www.youtube.com/shorts/abcDEF12_-x'), 'https://www.youtube.com/watch?v=abcDEF12_-x');
-  assert.equal(sub('https://m.youtube.com/shorts/abcDEF12_-x?feature=share'), 'https://www.youtube.com/watch?v=abcDEF12_-x');
+  for (const u of ['https://www.youtube.com/shorts/abcDEF12_-x', 'https://m.youtube.com/shorts/abcDEF12_-x?feature=share',
+    'http://youtube.com/shorts', 'https://youtube.com/shorts?feature=share', 'https://music.youtube.com/shorts/abcDEF12_-x']) {
+    assert.ok(re.test(u), u);
+    assert.equal(reasonFor(new URL(u).hostname, { shorts: 'block', allow: ['youtube.com'] }, u), 'shorts');
+  }
+  assert.equal(reasonFor('youtube.com', { shorts: 'block' }, 'https://youtube.com/embed/abcDEF12_-x'), null);
+  assert.equal(reasonFor('youtube.com', { shorts: 'block', curated: true }, 'https://youtube.com/embed/abcDEF12_-x'), 'curated');
+  assert.ok(!by[RULE_ID.ytFrame], 'ordinary embeds remain available outside the curated age band');
+  assert.ok(by[RULE_ID.shortsFrame], 'direct Shorts in frames are blocked');
   // false positives: ordinary pages that only look alike stay untouched
   for (const u of ['https://www.youtube.com/watch?v=abcDEF12_-x', 'https://www.youtube.com/@maker/videos', 'https://www.youtube.com/results?search_query=shorts',
     'https://www.youtube.com/@shorts', 'https://notyoutube.com/shorts/abcDEF12_-x', 'https://www.youtube.com.example/shorts/abcDEF12_-x', 'https://www.youtube.com/shortsabcDEF12_-x']) {

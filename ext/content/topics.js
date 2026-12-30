@@ -7,6 +7,10 @@
 //  - description, keywords and headings (h1, h2): weights add up, a page is blocked from 4
 //    (two clear terms, or one clear term in two places); body text is never read;
 //  - a term's "unless" pattern anywhere in the same text cancels it (other meanings: biology, names);
+//  - browseMeanings removes only the non-biological phrase from its own origins rule.
+//    Other phrases and categories still count. Recommendation review keeps its stricter rules.
+//  - a term with a "needs" pattern counts only when that pattern is in the same text too (P2-418: abuse and assault
+//    are words of help and of the news; they close a title only next to a word for entertainment or scandal);
 //  - sites on the domain list are blocked; helplines are never blocked;
 //  - common spelling tricks are undone first (see fold): gaps (l g b t, g.a.y), digits (g4y), look-alike
 //    letters mixing Latin and Cyrillic, repeated letters, hashtags. No AI, no model, no network: fixed rules only.
@@ -74,8 +78,9 @@
     return !!h && list.some((d) => h === d || h.endsWith('.' + d));
   };
 
-  // P2-294: six categories. 'sexual' is always on; the other five have a parent switch each (on by default).
-  const CATS = ['sexual', 'identity', 'violence', 'origins', 'occult', 'bait'];
+  // Classic content scripts receive the complete set of switches from the background.
+  const FAMILY_CHOICES = ['origins', 'nasa', 'monuments', 'politics'];
+  const CATS = ['sexual', 'identity', 'violence', 'origins', 'occult', 'bait', 'nasa', 'monuments', 'politics'];
   const SWITCHABLE = CATS.filter((c) => c !== 'sexual');
   /** The category of a term id: the data's tags first, then the id's prefix (v- occult, f- violence, else identity). */
   function categoryOf(d, id) {
@@ -93,7 +98,7 @@
   }
 
   /** opts.feed (P2-175): also the feedTerms, dark themes kept out of what we recommend (never used for blocking pages).
-   *  opts.cats (P2-294): { identity, violence, origins, occult, bait } booleans; terms and sites of an off category are skipped. */
+   *  opts.cats contains the effective switches. Terms and sites of an off category are skipped. */
   function create(data, opts = {}) {
     const d = data && typeof data === 'object' ? data : {};
     const on = catsOn(opts && opts.cats);
@@ -106,7 +111,17 @@
       try {
         // Chinese is written without spaces: a Han pattern is matched without word edges (P2-175).
         const edge = (x) => (/\p{Script=Han}/u.test(x) ? new RegExp(`(?:${src(x)})`, 'u') : new RegExp(B + src(x) + E, 'u'));
-        terms.push({ id: t[0], cat, w: Number(t[2]) === 1 ? 1 : 2, re: edge(t[1]), unless: t[3] ? edge(t[3]) : null });
+        const term = { id: t[0], cat, w: Number(t[2]) === 1 ? 1 : 2, re: edge(t[1]), unless: t[3] ? edge(t[3]) : null, needs: t[4] ? edge(t[4]) : null };
+        terms.push(term);
+        const phrase = cat === 'origins' && !opts?.feed && d.browseMeanings?.[t[0]];
+        // Compile after adding the term. A bad exception cannot disable its base rule.
+        if (phrase) {
+          // Scope the older exceptions too. "Evolution of cars" in the same
+          // title cannot excuse a separate discussion of animal evolution.
+          const exceptions = [phrase, t[3]].filter(Boolean).join('|');
+          term.meaning = new RegExp(edge(exceptions).source, 'gu');
+          term.unless = null;
+        }
       } catch { /* a broken pattern is skipped, never thrown */ }
     }
     const dcats = d.domainCats && typeof d.domainCats === 'object' ? d.domainCats : {};
@@ -116,7 +131,12 @@
     // P2-175: the values terms (ids 'v-...') and sites get their own block-page wording: kind 'values', else 'topic'.
     const vdomains = (Array.isArray(d.valuesDomains) ? d.valuesDomains : []).map((x) => String(x).toLowerCase()).filter(domainOn);
     // P2-294: any identity term makes it 'topic'; only R ids (the other categories) give the second kind.
-    const kindOf = (ids) => (ids.length && ids.every((id) => categoryOf(d, id) !== 'identity') ? 'values' : 'topic');
+    // A curriculum choice gets neutral wording even if several choices matched.
+    const kindOf = (ids) => {
+      const categories = ids.map(id => categoryOf(d, id));
+      if (!categories.length || categories.includes('identity')) return 'topic';
+      return categories.every(c => FAMILY_CHOICES.includes(c)) ? 'family' : 'values';
+    };
 
     /** Terms found in one text: [{ id, w }]. */
     function find(text) {
@@ -125,7 +145,10 @@
       for (const t of terms) {
         // the unless is read in every form of the text: a fold can change the cancelling words ("tale!" -> "talei") and not the term (P2-367)
         if (t.unless && vs.some((s) => t.unless.test(s))) continue;
-        if (vs.some((s) => t.re.test(s))) out.push({ id: t.id, w: t.w, cat: t.cat });
+        if (t.needs && !vs.some((s) => t.needs.test(s))) continue;
+        if (vs.some((s) => t.re.test(s) && (!t.meaning || t.re.test(s.replace(t.meaning, ' · '))))) {
+          out.push({ id: t.id, w: t.w, cat: t.cat });
+        }
       }
       return out;
     }
@@ -140,7 +163,7 @@
 
     /**
      * A page: { host, path, title, ogTitle, description, ogDescription, keywords, headings: string[] }.
-     * Returns { hit, why: 'helpline'|'domain'|'title'|'path'|'score'|null, terms, score, kind: 'topic'|'values'|null }.
+     * Returns { hit, why: 'helpline'|'domain'|'title'|'path'|'score'|null, terms, score, kind: 'topic'|'values'|'family'|null }.
      */
     function matchPage(p) {
       const q = p || {};

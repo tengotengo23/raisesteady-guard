@@ -10,6 +10,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 
@@ -73,7 +74,24 @@ func (Services) Install(exePath string) error {
 	if err := s.SetRecoveryActions(acts, 86400); err != nil {
 		return err
 	}
-	return s.SetRecoveryActionsOnNonCrashFailures(true)
+	if err := s.SetRecoveryActionsOnNonCrashFailures(true); err != nil {
+		return err
+	}
+	flushServices()
+	return nil
+}
+
+// flushServices writes the list of services to the disk now; Windows itself
+// does it some time after a change. A power cut just after the setup could
+// otherwise leave Guard's rules in the browsers without the service that looks
+// after them. An error is not passed on: the change itself is made.
+func flushServices() {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services`, registry.QUERY_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	procRegFlushKey.Call(uintptr(k))
 }
 
 // Start starts the service.
@@ -129,6 +147,7 @@ func (Services) Delete() error {
 	if err != nil {
 		return nil
 	}
+	defer flushServices() // last: the entry goes once our handle is closed
 	defer m.Disconnect()
 	defer s.Close()
 	return s.Delete()
@@ -171,7 +190,7 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 	logon := make(chan string, 8)
 	done := make(chan error, 1)
 	go func() { done <- h.body(ctx, logon) }()
-	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange}
+	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown | svc.AcceptSessionChange | svc.AcceptPowerEvent}
 	for {
 		select {
 		case err := <-done:
@@ -192,7 +211,15 @@ func (h *handler) Execute(_ []string, r <-chan svc.ChangeRequest, s chan<- svc.S
 				case <-time.After(15 * time.Second):
 				}
 				return false, 0
+			case svc.PowerEvent:
+				switch c.EventType {
+				case 4, 7, 18: // suspend, resume from suspend, automatic resume
+					parentEpoch.Add(1)
+				}
 			case svc.SessionChange:
+				// Lock, unlock and desktop switches end prior parent grants
+				// even when no HTTP request arrived during the transition.
+				parentEpoch.Add(1)
 				if c.EventType == wtsSessionLogon && c.EventData != 0 {
 					// Copy the notification without turning a uintptr into a pointer.
 					var n windows.WTSSESSION_NOTIFICATION

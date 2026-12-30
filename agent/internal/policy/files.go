@@ -2,9 +2,9 @@ package policy
 
 // Linux browsers read policies from JSON files for the whole computer, not
 // from a registry. FileRegistry keeps the registry view the engine works with
-// (an image saved in the data folder) and renders it to the browsers' files on
-// Flush. Each Chromium-family file is wholly ours; Firefox has one shared
-// policies.json, so ours are merged into it and taken out again on removal.
+// (an image saved in the data folder, with a copy beside it) and renders it to
+// the browsers' files on Flush. Each Chromium-family file is wholly ours;
+// Firefox has one policies.json for everybody (shared.go).
 
 import (
 	"bytes"
@@ -14,12 +14,18 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"raisesteady-guard/agent/internal/core"
 )
 
 // OurFile is the name of our policy file in each Chromium-family managed folder.
@@ -37,6 +43,9 @@ type FileTarget struct {
 	// file of our package, so in that file a file: install_url is replaced by
 	// StoreURL (see FileRegistry.StoreURL).
 	Sandboxed map[string][]string
+	// Behind maps a Firefox policy file to those Firefox reads only while the
+	// first one does not exist, in its install folders (see behind).
+	Behind map[string][]string
 }
 
 func flatpakArch() string {
@@ -67,6 +76,12 @@ func LinuxTargets() []FileTarget {
 				// The snap reads /etc/firefox/policies like the deb and rpm packages do.
 				FirefoxMainFile:      {"snap/firefox", "var/lib/snapd/snap/firefox", "snap/bin/firefox"},
 				flatpakFirefoxFile(): {""},
+			},
+			Behind: map[string][]string{
+				FirefoxMainFile: {
+					"usr/lib/firefox/distribution/policies.json", "usr/lib64/firefox/distribution/policies.json",
+					"usr/lib/firefox-esr/distribution/policies.json", "opt/firefox/distribution/policies.json",
+				},
 			}},
 	}
 }
@@ -255,12 +270,32 @@ type imageFile struct {
 	Keys map[string]map[string]Value `json:"keys"`
 	// Written is the SHA-256 of what we last wrote at each path.
 	Written map[string]string `json:"written"`
+	// Shared is the record of each file that others write too.
+	Shared map[string]*sharedFile `json:"shared,omitempty"`
 	// Ours are the Firefox policy names we put into each shared file, and
-	// Theirs the values another tool had set for them before (put back on removal).
-	Ours   map[string][]string                   `json:"ours,omitempty"`
-	Theirs map[string]map[string]json.RawMessage `json:"theirs,omitempty"`
+	// Theirs the values another tool had set for them before. Versions up to
+	// 0.9.0 knew only these; they are kept up for a return to such a version.
+	Ours   map[string][]string `json:"ours,omitempty"`
+	Theirs map[string]policies `json:"theirs,omitempty"`
 	// Dirs are folders we created (removed again when empty).
 	Dirs []string `json:"dirs,omitempty"`
+}
+
+// fill makes the maps an image from the disk does not have.
+func (m *imageFile) fill() {
+	if m.Written == nil {
+		m.Written = map[string]string{}
+	}
+	if m.Shared == nil {
+		m.Shared = map[string]*sharedFile{}
+	}
+	if m.Ours == nil {
+		m.Ours = map[string][]string{}
+	}
+	if m.Theirs == nil {
+		m.Theirs = map[string]policies{}
+	}
+	maps.DeleteFunc(m.Shared, func(_ string, s *sharedFile) bool { return s == nil })
 }
 
 // FileRegistry is a Registry whose HKLM policies are written to files.
@@ -272,22 +307,30 @@ type FileRegistry struct {
 	// StoreURL is the add-on's addons.mozilla.org address: a snap or Flatpak
 	// Firefox gets it in place of a file: address. "" = no replacement.
 	StoreURL string
-	img      imageFile
+
+	imgMu   sync.Mutex   // held while the files and the image change
+	seenMu  sync.RWMutex // img.Written, which the process guard reads at any time
+	img     imageFile
+	saved   string // SHA-256 of the image file as this process knows it
+	cleaned bool   // clearTemp has run
+	notes   []string
+
+	// Steps that change the disk; tests make them fail.
+	rename func(string, string) error
+	remove func(string) error
+	store  func(string, []byte) error
 }
 
-// OpenFileRegistry loads the saved image, if any.
+// OpenFileRegistry loads the saved image, if any. The registry works also when
+// the image cannot be read (the error says why): Flush reads it again and
+// changes no file before it can.
 func OpenFileRegistry(root, image string) (*FileRegistry, error) {
-	r := &FileRegistry{Fake: NewFake(), Root: root, Image: image, Targets: LinuxTargets()}
-	b, err := os.ReadFile(image)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return nil, err
-	default:
-		if err := json.Unmarshal(b, &r.img); err != nil {
-			return nil, fmt.Errorf("read %s: %w", image, err)
-		}
+	r := &FileRegistry{
+		Fake: NewFake(), Root: root, Image: image, Targets: LinuxTargets(),
+		rename: os.Rename, remove: os.Remove, store: core.WriteFileAtomic,
 	}
+	r.img.fill()
+	err := r.load()
 	for k, vals := range r.img.Keys {
 		root, key, _ := strings.Cut(k, `\`)
 		if !r.Fake.Roots[root] {
@@ -304,7 +347,141 @@ func OpenFileRegistry(root, image string) (*FileRegistry, error) {
 		}
 	}
 	r.Fake.Writes = 0
-	return r, nil
+	return r, err
+}
+
+// load reads the image when it is not the one this process knows: at the start
+// and after another Guard process (a command beside the service) changed it.
+// Without a usable image its copy counts, then what this process knows.
+func (r *FileRegistry) load() error {
+	for _, p := range []string{r.Image, r.Image + ".copy"} {
+		b, err := os.ReadFile(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("read the record of Guard's settings: %w", err)
+		}
+		if p == r.Image && sum(b) == r.saved {
+			return nil
+		}
+		var img imageFile
+		if json.Unmarshal(b, &img) != nil || img.Keys == nil {
+			r.moveDamaged(p)
+			continue
+		}
+		img.fill()
+		r.seenMu.Lock()
+		r.img = img
+		r.seenMu.Unlock()
+		if r.saved = ""; p == r.Image {
+			r.saved = sum(b)
+		}
+		return nil
+	}
+	r.saved = ""
+	return nil
+}
+
+// moveDamaged keeps an image nobody can read, for whoever looks into it.
+func (r *FileRegistry) moveDamaged(p string) {
+	for i := 1; i < 100; i++ {
+		to := p + ".damaged"
+		if i > 1 {
+			to += "-" + strconv.Itoa(i)
+		}
+		if _, err := os.Lstat(to); err == nil {
+			continue
+		}
+		if err := os.Rename(p, to); err != nil {
+			r.notef("%s is damaged and could not be moved: %v", p, err)
+		} else {
+			r.notef("%s was damaged; it is now %s", p, to)
+		}
+		return
+	}
+}
+
+// repairCopy runs under the registry lock. A healthy primary must not hide
+// the loss of the only other record containing the original file bytes.
+func (r *FileRegistry) repairCopy(primary []byte) error {
+	p := r.Image + ".copy"
+	b, err := os.ReadFile(p)
+	switch {
+	case err == nil:
+		if bytes.Equal(b, primary) {
+			return nil
+		}
+		var img imageFile
+		if json.Unmarshal(b, &img) == nil && img.Keys != nil {
+			// The copy can contain a newer plan after an interrupted save.
+			return nil
+		}
+		r.moveDamaged(p)
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("could not set aside the damaged policy backup at %s", p)
+		}
+	case !errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("read policy backup: %w", err)
+	}
+	if err := r.store(p, primary); err != nil {
+		return fmt.Errorf("repair policy backup: %w", err)
+	}
+	return nil
+}
+
+// save writes the image if it changed: the copy first, so that one of the two
+// is whole at any time.
+func (r *FileRegistry) save() error {
+	r.sortDirs()
+	b := marshal(r.img)
+	if !json.Valid(b) {
+		return errors.New("the record of Guard's settings did not come out right, so the old one stays")
+	}
+	h := sum(b)
+	if h == r.saved {
+		return r.repairCopy(b)
+	}
+	if err := r.store(r.Image+".copy", b); err != nil {
+		r.notef("no copy of the record could be kept: %v", err)
+	}
+	if err := r.store(r.Image, b); err != nil {
+		return fmt.Errorf("save the record of Guard's settings: %w", err)
+	}
+	r.saved = h
+	return nil
+}
+
+// begin makes this the only Guard process that changes policy files until
+// done is called. The caller holds imgMu.
+func (r *FileRegistry) begin() (done func(), err error) {
+	dir := filepath.Dir(r.Image)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	done, err = lockDir(dir, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.load(); err != nil {
+		done()
+		return nil, err
+	}
+	return done, nil
+}
+
+func (r *FileRegistry) notef(format string, a ...any) {
+	r.notes = append(r.notes, fmt.Sprintf(format, a...))
+}
+
+// Notes returns what the log should say about other people's settings since
+// the last call. It never holds a value from a file.
+func (r *FileRegistry) Notes() []string {
+	r.imgMu.Lock()
+	defer r.imgMu.Unlock()
+	out := r.notes
+	r.notes = nil
+	return out
 }
 
 func (r *FileRegistry) snapshot() map[string]map[string]Value {
@@ -321,6 +498,25 @@ func (r *FileRegistry) snapshot() map[string]map[string]Value {
 	return out
 }
 
+// claim lists every value in this registry as Guard's own. Nothing else writes
+// to it, unlike a Windows registry. The agent's list is a file of its own, so
+// after a power cut or a restored backup it can be older than the registry:
+// Guard's own policies must not look like somebody else's then.
+func (r *FileRegistry) claim(st *State) {
+	snap := r.snapshot()
+	*st = State{}
+	for _, k := range slices.Sorted(maps.Keys(snap)) {
+		root, key, _ := strings.Cut(k, `\`)
+		if strings.HasPrefix(strings.ToLower(key), policiesRoot) {
+			st.CreatedKeys = append(st.CreatedKeys, KeyRef{Root: root, Key: key})
+		}
+		list := isListKey(snap[k])
+		for _, n := range slices.Sorted(maps.Keys(snap[k])) {
+			st.Records = append(st.Records, Record{Root: root, Key: key, Name: n, Val: snap[k][n], List: list})
+		}
+	}
+}
+
 func (r *FileRegistry) abs(rel string) string { return filepath.Join(r.Root, rel) }
 
 func (r *FileRegistry) exists(rel string) bool {
@@ -333,254 +529,139 @@ func sum(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
-// mkdirs creates the folder of rel and records each folder it created.
-func (r *FileRegistry) mkdirs(rel string) error {
-	dir := filepath.Dir(rel)
-	var missing []string
-	for d := dir; d != "." && d != "/" && !r.exists(d); d = filepath.Dir(d) {
-		missing = append(missing, d)
-	}
-	for i := len(missing) - 1; i >= 0; i-- {
-		if err := os.Mkdir(r.abs(missing[i]), 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-			return err
-		}
-		// The service runs with UMask=0077; browsers run as the child and must read these.
-		if err := os.Chmod(r.abs(missing[i]), 0o755); err != nil {
-			return err
-		}
-		r.img.Dirs = append(r.img.Dirs, missing[i])
-	}
-	return nil
-}
-
-// writeFile writes atomically (temporary file, then rename), readable by all.
-func (r *FileRegistry) writeFile(rel string, b []byte) error {
-	if cur, err := os.ReadFile(r.abs(rel)); err == nil && bytes.Equal(cur, b) {
-		r.img.Written[rel] = sum(b)
-		return nil
-	}
-	if err := r.mkdirs(rel); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(r.abs(rel)), ".raisesteady-guard-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp.Name(), r.abs(rel)); err != nil {
-		return err
-	}
-	r.img.Written[rel] = sum(b)
-	return nil
-}
-
-func (r *FileRegistry) removeFile(rel string) error {
-	if err := os.Remove(r.abs(rel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	delete(r.img.Written, rel)
-	return nil
-}
-
-// removeEmptyDirs removes the folders we created once nothing is left in them.
-func (r *FileRegistry) removeEmptyDirs() {
-	sort.Slice(r.img.Dirs, func(i, j int) bool { return len(r.img.Dirs[i]) > len(r.img.Dirs[j]) })
-	var keep []string
-	for _, d := range r.img.Dirs {
-		if _, busy := r.dirInUse(d); busy {
-			keep = append(keep, d)
-			continue
-		}
-		if err := os.Remove(r.abs(d)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			keep = append(keep, d)
-		}
-	}
-	r.img.Dirs = keep
-}
-
-func (r *FileRegistry) dirInUse(d string) (string, bool) {
-	for p := range r.img.Written {
-		if strings.HasPrefix(p, d+string(filepath.Separator)) {
-			return p, true
-		}
-	}
-	return "", false
-}
-
 func marshal(v any) []byte {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return append(b, '\n')
 }
 
-// mergeFirefox puts ours into the shared policies.json at rel (ours empty:
-// takes ours out, puts back what another tool had set, and deletes the file
-// when nothing else is in it).
-func (r *FileRegistry) mergeFirefox(rel string, ours map[string]any) error {
-	top := map[string]any{}
-	cur, err := os.ReadFile(r.abs(rel))
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return err
-	default:
-		if json.Unmarshal(cur, &top) != nil {
-			if len(ours) == 0 {
-				return nil // not ours and unreadable: leave it
-			}
-			// Firefox ignores a broken file; keep a copy next to it.
-			if err := os.WriteFile(r.abs(rel)+".broken", cur, 0o644); err != nil {
-				return err
-			}
-			top = map[string]any{}
-		}
-	}
-	pol, _ := top["policies"].(map[string]any)
-	if pol == nil {
-		pol = map[string]any{}
-	}
-	prevOurs := map[string]bool{}
-	for _, n := range r.img.Ours[rel] {
-		prevOurs[n] = true
-	}
-	theirs := r.img.Theirs[rel]
-	// Take out what we put in before, putting back their values.
-	for n := range prevOurs {
-		if _, still := ours[n]; still {
-			continue
-		}
-		delete(pol, n)
-		if raw, ok := theirs[n]; ok {
-			var x any
-			if json.Unmarshal(raw, &x) == nil {
-				pol[n] = x
-			}
-			delete(theirs, n)
-		}
-	}
-	for n, v := range ours {
-		if old, ok := pol[n]; ok && !prevOurs[n] {
-			if theirs == nil {
-				theirs = map[string]json.RawMessage{}
-			}
-			raw, _ := json.Marshal(old)
-			theirs[n] = raw
-		}
-		pol[n] = v
-	}
-	names := make([]string, 0, len(ours))
-	for n := range ours {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-	if len(names) > 0 {
-		r.img.Ours[rel] = names
-	} else {
-		delete(r.img.Ours, rel)
-	}
-	if len(theirs) > 0 {
-		r.img.Theirs[rel] = theirs
-	} else {
-		delete(r.img.Theirs, rel)
-	}
-	if len(pol) == 0 {
-		delete(top, "policies")
-	} else {
-		top["policies"] = pol
-	}
-	if len(top) == 0 {
-		return r.removeFile(rel)
-	}
-	if len(ours) == 0 {
-		// The file is someone else's again.
-		if err := r.writeFile(rel, marshal(top)); err != nil {
-			return err
-		}
-		delete(r.img.Written, rel)
-		return nil
-	}
-	return r.writeFile(rel, marshal(top))
-}
-
-// Flush renders the image to the policy files and saves the image. It writes
-// only files whose content changed, so a file someone edited is put right.
-func (r *FileRegistry) Flush() error {
-	if r.img.Written == nil {
-		r.img.Written = map[string]string{}
-	}
-	if r.img.Ours == nil {
-		r.img.Ours = map[string][]string{}
-	}
-	if r.img.Theirs == nil {
-		r.img.Theirs = map[string]map[string]json.RawMessage{}
-	}
-	snap := r.snapshot()
-	var errs []string
-	want := map[string]bool{}
+// wanted works out from the image what should stand in each policy file: the
+// text of our own files (nil = no file) and our part of the shared ones.
+func (r *FileRegistry) wanted() (own map[string][]byte, shared map[string]policies, err error) {
+	own, shared = map[string][]byte{}, map[string]policies{}
+	var errs []error
 	for _, t := range r.Targets {
-		doc, err := Document(snap, t.Key, t.Firefox)
-		if err != nil {
-			errs = append(errs, err.Error())
-		}
-		paths := append([]string(nil), t.Paths...)
+		doc, err := Document(r.img.Keys, t.Key, t.Firefox)
+		errs = append(errs, err)
+		paths := slices.Clone(t.Paths)
 		for p, need := range t.IfPresent {
 			if r.exists(need) {
 				paths = append(paths, p)
 			}
 		}
-		sort.Strings(paths)
 		for _, p := range paths {
-			want[p] = true
-			var err error
 			switch {
 			case t.Firefox:
 				d := doc
 				if r.sandboxed(t, p) {
 					d = withStoreURL(doc, r.StoreURL)
 				}
-				err = r.mergeFirefox(p, d)
-			case len(doc) == 0:
-				err = r.removeFile(p)
+				shared[p] = policies{}
+				for n, v := range d {
+					shared[p][n] = raw(v)
+				}
 			default:
-				err = r.writeFile(p, marshal(doc))
-			}
-			if err != nil {
-				errs = append(errs, err.Error())
+				for _, name := range []string{OurFile, lastFile} {
+					own[filepath.Join(filepath.Dir(p), name)] = nil
+				}
+				if len(doc) > 0 {
+					at, d := r.fit(p, doc)
+					own[at] = marshal(d)
+				}
 			}
 		}
 	}
 	// A path we wrote that is no longer a target (a browser was removed).
-	for p := range r.img.Written {
-		if want[p] {
+	left := slices.Concat(slices.Collect(maps.Keys(r.img.Written)), slices.Collect(maps.Keys(r.img.Shared)), slices.Collect(maps.Keys(r.img.Ours)))
+	for _, p := range left {
+		if _, ok := own[p]; ok || shared[p] != nil {
 			continue
 		}
-		var err error
 		if strings.HasSuffix(p, "policies.json") {
-			err = r.mergeFirefox(p, nil)
+			shared[p] = policies{}
 		} else {
-			err = r.removeFile(p)
+			own[p] = nil
 		}
-		if err != nil {
+	}
+	return own, shared, errors.Join(errs...)
+}
+
+// keepOwn makes a file that is ours alone say b (nil = no file).
+func (r *FileRegistry) keepOwn(rel string, b []byte) error {
+	if b == nil {
+		return r.removeFile(rel)
+	}
+	if cur, err := r.look(rel); err == nil && ready(cur) && bytes.Equal(cur.Data, b) {
+		r.seenMu.Lock()
+		defer r.seenMu.Unlock()
+		r.setWritten(rel, sum(b))
+		return nil
+	}
+	return r.install(rel, b)
+}
+
+// Flush renders the image to the policy files and saves the image. It writes
+// only files whose content changed, so a file someone edited is put right.
+func (r *FileRegistry) Flush() error {
+	r.imgMu.Lock()
+	defer r.imgMu.Unlock()
+	done, err := r.begin()
+	if err != nil {
+		return err
+	}
+	defer done()
+
+	var errs []string
+	note := func(err error) {
+		if err != nil && !slices.Contains(errs, err.Error()) {
 			errs = append(errs, err.Error())
 		}
 	}
-	r.removeEmptyDirs()
-	r.img.Keys = snap
-	if err := os.MkdirAll(filepath.Dir(r.Image), 0o700); err != nil {
-		errs = append(errs, err.Error())
-	} else if err := os.WriteFile(r.Image, marshal(r.img), 0o600); err != nil {
-		errs = append(errs, err.Error())
+	r.img.Keys = r.snapshot()
+	own, shared, err := r.wanted()
+	note(err)
+	var write []string
+	for _, p := range slices.Sorted(maps.Keys(own)) {
+		if own[p] != nil {
+			write = append(write, p)
+		}
 	}
+	for _, p := range slices.Sorted(maps.Keys(shared)) {
+		if len(shared[p]) > 0 {
+			write = append(write, p)
+		}
+	}
+	if !r.cleaned {
+		for p := range own {
+			r.clearTemp(filepath.Dir(p))
+			r.clearTemp(filepath.Dir(filepath.Dir(p)))
+		}
+		for p := range shared {
+			r.clearTemp(filepath.Dir(p))
+		}
+		r.cleaned = true
+	}
+	r.planDirs(write)
+	note(r.save())
+	failed := map[string]bool{}
+	for _, p := range write {
+		if own[p] != nil {
+			err := r.keepOwn(p, own[p])
+			failed[filepath.Dir(p)] = err != nil
+			note(err)
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(own)) {
+		// An older file of Guard's goes only when the new one is there.
+		if own[p] == nil && !failed[filepath.Dir(p)] {
+			note(r.keepOwn(p, nil))
+		}
+	}
+	for _, p := range slices.Sorted(maps.Keys(shared)) {
+		note(r.change(p, shared[p]))
+	}
+	r.removeEmptyDirs()
+	note(r.openDirs())
+	note(r.save())
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))
 	}
@@ -627,21 +708,36 @@ func withStoreURL(doc map[string]any, storeURL string) map[string]any {
 	return out
 }
 
+// Steady calls f with the policy files we wrote (relative path -> SHA-256).
+// No file changes until f returns, so that f can compare them with what a
+// browser sees.
+func (r *FileRegistry) Steady(f func(written map[string]string)) {
+	r.seenMu.RLock()
+	defer r.seenMu.RUnlock()
+	f(r.img.Written)
+}
+
+// Refresh waits until no other Guard process changes policy files, then reads
+// its record.
+func (r *FileRegistry) Refresh() error {
+	r.imgMu.Lock()
+	defer r.imgMu.Unlock()
+	done, err := r.begin()
+	if err != nil {
+		return err
+	}
+	done()
+	return nil
+}
+
 // Written returns the policy files we wrote: relative path -> SHA-256.
 func (r *FileRegistry) Written() map[string]string {
-	out := map[string]string{}
-	for p, h := range r.img.Written {
-		out[p] = h
-	}
-	return out
+	r.seenMu.RLock()
+	defer r.seenMu.RUnlock()
+	return maps.Clone(r.img.Written)
 }
 
 // Paths returns the policy files currently written (for status and tests).
 func (r *FileRegistry) Paths() []string {
-	out := make([]string, 0, len(r.img.Written))
-	for p := range r.img.Written {
-		out = append(out, p)
-	}
-	sort.Strings(out)
-	return out
+	return slices.Sorted(maps.Keys(r.Written()))
 }

@@ -18,6 +18,10 @@ const (
 	DWord  Kind = 4 // REG_DWORD
 	// MultiSZ is REG_MULTI_SZ; S holds the strings joined by "\n".
 	MultiSZ Kind = 7
+	// Raw + n is registry type n kept byte for byte, for values somebody else
+	// set: S holds "=" and the bytes in base64. Older versions of Guard saved
+	// the number only, so their S is empty.
+	Raw Kind = 100
 )
 
 // Value is a registry value.
@@ -47,6 +51,10 @@ func Bool(b bool) Value {
 // Equal reports whether two values have the same type and data.
 func (v Value) Equal(o Value) bool { return v.Kind == o.Kind && v.S == o.S && v.D == o.D }
 
+// lost reports a value of which only the type was saved: nobody can put it
+// back.
+func (v Value) lost() bool { return v.Kind >= Raw && v.S == "" }
+
 // ErrNotFound means the key or value does not exist.
 var ErrNotFound = errors.New("not found")
 
@@ -62,6 +70,22 @@ type Registry interface {
 	KeyExists(root, key string) bool
 	DeleteKeyIfEmpty(root, key string) error // nil if missing or not empty
 	RootAvailable(root string) bool          // HKU\<SID> is loaded
+}
+
+// Syncer is a Registry that reaches the disk some time after a change. Sync
+// waits until everything below a root is there.
+type Syncer interface {
+	Sync(root string) error
+}
+
+func syncRoot(reg Registry, root string) error {
+	if a, ok := reg.(Alias); ok {
+		reg, root = a.Registry, a.r(root)
+	}
+	if s, ok := reg.(Syncer); ok {
+		return s.Sync(root)
+	}
+	return nil
 }
 
 // Fake is an in-memory Registry for tests.

@@ -1,4 +1,5 @@
 // Ranking never changes a channel's screening privileges or age bands.
+import { skipRecommendation } from './recommendation-filter.js';
 import { jsonAfter, watchFields } from './watch-fields.js';
 
 const explainers = new Set(['@stevemould','@veritasium','@markrober','@tomscottgo']);
@@ -8,7 +9,7 @@ const early = new Set([
 ]);
 const makers = new Set([
   '@smartereveryday','@theactionlab','@jaredowen','@engineerguyvideo','@brancheducation',
-  '@technologyconnections','@mrdemaio','@essentialcraftsman','@realengineering',
+  '@technologyconnections','@essentialcraftsman','@realengineering',
   '@htme','@stuffmadehere','@mymechanics','@gingermason','@the_aesthetic_city',
   '@classicistorg','@robertefuller','@huwrichards','@wintergatan','@aprilwilkerson','@clickspring',
   '@lightleadeddesigns','@3blue1brown','@numberphile','@minutephysics','@paul.sellers',
@@ -33,14 +34,14 @@ export const storyDay = day => [3,6].includes(new Date(day+'T12:00:00').getDay()
 
 // Apply the format rules to titles and tags. Descriptions often contain sponsor credits
 // or exercises described as a "challenge". Check safety terms throughout the description.
-const format = /#shorts?\b|\b(?:shorts|pranks?|giveaways?|unboxing|challenges?|marathon|craziest|scariest|worst fears|all episodes|full season|full movie|compilation|best moments|hours? of|trailer|sneak peek|best bits|insane|the dark side|online drawing class|in theaters|announcement|sponsored|top \d+|new school year|alcatraz|arcade games|jamming gps|it hurt|cooked steak with lightning)\b|\$\s*\d|марафон|все серии|сборник|челлендж|пранк/iu;
-const skip = /\b(?:cheat(?:er|ing)s?|thieves|steal|scam(?:mer)?s?|death match|first date|blew up|danger(?:ous)?|weapons?|guns?|bombs?|shooting|explosives?|terrifying|murder|elections?|politic(?:s|al)|sermon|saints?|prayer|bible|catechism|gospel|church|jesus|baptism|mass online|crime|violence|stunts?|military|swords?|nukes?|coffins?|funerals?|vicious|attacks?|bloodshed|chainsaws?|axe from)\b|свят(?:ой|ого|ая|ые|ых)|молитв|библи[яи]|христос|წმინდა|ბიბლია|ლოცვა/iu;
-const offTopic = /\b(?:etsy|commissions? (?:open|update)|gift guide|streaming now|marker set is here|interim assessments?|shop update|merch(?:andise)?|black friday|discount code|fundraiser|donate|workshop update|capitalism|political|independence day|happy birthday usa|controversy|slop|graveyard|explod\w*|falling elevator|fire at gsi|suspicious ingredients)\b/iu;
+const format = /#shorts?\b|\(ad\)|\b(?:shorts|pranks?|giveaways?|unboxing|challenges?|marathon|craziest|scariest|worst fears|all episodes|full episodes?|best episodes|full season|full movie|compilation|best moments|hours? of|trailer|sneak peek|best bits|insane|the dark side|online drawing class|in theaters|announcement|sponsored|advertisement|top \d+|new school year|alcatraz|arcade games|jamming gps|it hurt|cooked steak with lightning)\b|\$\s*\d|марафон|все серии|лучшие серии|сборник|трейлер|челлендж|пранк|ყველა სერია|ნაკრები|კრებული|ტრეილერი/iu;
+const skip = /\b(?:cheat(?:er|ing)s?|thieves|steal|scam(?:mer)?s?|death match|first date|blew up|danger(?:ous)?|weapons?|guns?|bombs?|shooting|explosives?|terrifying|murder|elections?|politic(?:s|al)|sermon|saints?|prayer|bible|catechism|gospel|church|jesus|baptism|mass online|crime|violence|stunts?|military|swords?|nukes?|coffins?|funerals?|vicious|attacks?|bloodshed|chainsaws?|axe from|drinkable alcohol|into alcohol|unique brews)\b|криминал|свят(?:ой|ого|ая|ые|ых)|молитв|библи[яи]|христос|წმინდა|ბიბლია|ლოცვა/iu;
+const offTopic = /\b(?:etsy|commissions? (?:open|update)|gift guide|streaming now|marker set is here|interim assessments?|shop update|merch(?:andise)?|black friday|discount code|fundraiser|donate|workshop update|capitalism|political|independence day|happy birthday usa|4th of july|fourth of july|controversy|slop|graveyard|explod\w*|falling elevator|fire at gsi|suspicious ingredients|disney\s+hexed|sea devourer|el gran maya|gta\s*\d*|which should you buy|ishowspeed)\b|შავი პარასკევ|ფასდაკლებ|черная пятница|распродаж/iu;
 const secondary = /\b(?:AP (?:statistics|calculus|physics)|high school|linear algebra|calculus|virtual particles|quantum|nuclear|radiation|power hammer|solar concentrators|honing guide|saw blades?|thin blades?|blacksmith\w*|axes?|afterma\w*|intense pulsed|fire striker|joint relative frequency|(?:part|episode|ep\.?) (?:[2-9]|\d{2,})|test bench|Johari window)\b/iu;
 const middle = /\b(?:middle school|LCM|GCF|prime factorization|powers of 10|arc length|decimals|transformations|algebra|trigonometry|logarithms?)\b/iu;
 const spanish = /\b(?:semana \d+|hora del cuento|lectura en voz alta)\b/iu;
-const outside = /^(?:SoHills Kids|Cambridge University Press\b|NCFE\b|Disney\b|BBC\b|PBS\b|National Geographic\b|Discovery Channel\b|TEDx|izzitEDU|NFB\b)/i;
-export const suitable = (v,band,lang='en') => typeof v?.title === 'string' && !!v.title.trim() && !format.test(v.title) &&
+const outside = /^(?:SoHills Kids|Cambridge University Press\b|Disney\b|BBC\b|CBC(?:\s+Kids)?\b|GPB(?:\s+Education)?\b|PBS\b|National Geographic\b|Discovery Channel\b|TEDx|TED-Ed\b|izzitEDU|YaleCourses|Be Smart|Insider\b|Common Sense Media|Center for Innovation in Legal Education|D Billions\b|Союзмультфильм|КИНОХАБ|Вовка69|ichi3ruki3|The Ramsey Show\b|Вредный Инвестор|UpFlip\b|6 Months Later|Geography Now\b|Trio Mandili\b)/i;
+export const suitable = (v,band,lang='en') => !skipRecommendation(v) && typeof v?.title === 'string' && /\p{L}/u.test(v.title) && !format.test(v.title) &&
   !offTopic.test(v.title) && (lang==='es' || !spanish.test(v.title)) &&
   (!['3-5','6-8','9-12'].includes(band) || !secondary.test(v.title)) &&
   (!['3-5','6-8'].includes(band) || !middle.test(v.title)) &&

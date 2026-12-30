@@ -34,7 +34,7 @@
     },
     "cats": {
       "title": "Topic switches",
-      "description": "One switch per topic; a missing key follows topics.",
+      "description": "One switch per topic. The first five follow the general topic setting. NASA, monument construction and politics are opt-in.",
       "type": "object",
       "properties": {
         "identity": {
@@ -55,6 +55,18 @@
         },
         "bait": {
           "title": "Pranks, conspiracies, brain-rot and dangerous challenges",
+          "type": "boolean"
+        },
+        "nasa": {
+          "title": "NASA, Moon landings and government propaganda",
+          "type": "boolean"
+        },
+        "monuments": {
+          "title": "Claims about how pyramids and megaliths were built",
+          "type": "boolean"
+        },
+        "politics": {
+          "title": "Politics and consumerism",
           "type": "boolean"
         }
       }

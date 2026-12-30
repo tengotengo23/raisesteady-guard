@@ -4,9 +4,9 @@ We want children to have room to explore, learn and practise good judgement. Hel
 
 ## Share an idea
 
-Use **Submit an idea** on the parent page or [write to the team](mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20idea). Tell us what you hoped to do, where you got stuck and what a good outcome would look like. The email opens as a draft. You choose what to send.
+Use **Submit an idea** on the parent page or [write to the team](mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20idea). Tell us what you hoped to do, where you got stuck and what a good outcome would look like. The email opens as a draft. You choose what to send, or close it to send nothing.
 
-For an ordinary bug or suggestion you can also [open a public issue](https://github.com/tengotengo23/raisesteady-guard/issues/new/choose). Use made-up names and test data. Leave out family details, browsing history, private screenshots, PINs, tokens, logs and recordings. See [private reporting](SECURITY.md) for sensitive problems.
+For an ordinary bug or suggestion you can also [open a public issue](https://github.com/tengotengo23/raisesteady-guard/issues/new/choose). Use made-up names and test data. Leave out family details, browsing history, private screenshots, PINs, tokens, logs and recordings. See [private reporting](SECURITY.md) for sensitive problems and for content that is wrong for a child.
 
 ## Good places to start
 

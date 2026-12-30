@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"raisesteady-guard/agent/internal/core"
-	"raisesteady-guard/agent/internal/store"
 )
 
 // P2-160: weekend, pause, homework, searches, PC apps and requests.
@@ -31,6 +30,8 @@ func TestStateWeekendPauseHomework(t *testing.T) {
 		s.Weekend = core.DayRule{On: true, BrowseMin: 150, VideoMin: 60, Bedtime: core.Bedtime{Start: "21:30", End: "08:30"}}
 		s.Homework = core.Window{On: true, Start: "16:00", End: "18:00"}
 	})
+	// Searches are counted by default, by a browser that has said that it can.
+	r.do(req{method: "POST", path: "/v1/usage", token: tokA, body: `{"browser":"chrome","extensionVersion":"0.9.0"}`})
 	st := decodeState(t, r.do(req{path: "/v1/state", token: tokA}))
 	if st.Limits.BrowseMin != 150 || st.Limits.VideoMin != 60 || !st.BedtimeActive || st.Bedtime.End != "08:30" {
 		t.Fatalf("Saturday morning after Friday night: %+v", st)
@@ -61,20 +62,6 @@ func TestStateWeekendPauseHomework(t *testing.T) {
 	st = decodeState(t, r.do(req{path: "/v1/state", token: tokB}))
 	if st.Homework || st.Paused || st.Schedule.Weekend != nil || st.Schedule.Homework != nil {
 		t.Fatalf("old settings: %+v", st)
-	}
-}
-
-func TestUsageSearchesAndSwitch(t *testing.T) {
-	r := newRig(t)
-	body := `{"browser":"chrome","browseSec":0,"searches":{"Volcano facts":1}}`
-	decodeState(t, r.do(req{method: "POST", path: "/v1/usage", token: tokA, body: body}))
-	if d := r.s.Store.Detail(kidA, "2026-11-03"); len(d.Searches) != 1 || d.Searches[0].Key != "volcano facts" {
-		t.Fatalf("search not kept: %+v", d)
-	}
-	r.setSettings(1, func(s *core.Settings) { s.SearchesOff = true })
-	st := decodeState(t, r.do(req{method: "POST", path: "/v1/usage", token: tokB, body: body}))
-	if d := r.s.Store.Detail(kidB, "2026-11-03"); len(d.Searches) != 0 || st.Searches {
-		t.Fatalf("switched off, yet kept: %+v", d)
 	}
 }
 
@@ -253,8 +240,8 @@ func TestParentApps(t *testing.T) {
 		t.Error("the every-account note shows only in whole-computer mode")
 	}
 	r.s.WholeComputer = true
-	if !strings.Contains(b.send("GET", "/parent?lang=en", nil, "").Body.String(), "In this mode the PC apps, the pause and the searches apply to every account, yours too.") {
-		t.Error("whole-computer mode must say apps, pause and searches apply to every account")
+	if !strings.Contains(b.send("GET", "/parent?lang=en", nil, "").Body.String(), "In this mode the PC apps, the pause and the search totals apply to every account, yours too.") {
+		t.Error("whole-computer mode must say apps, pause and search totals apply to every account")
 	}
 	r.s.WholeComputer = false
 	form := url.Values{"a": {"0"}, "gameMin": {"45"}, "app_roblox": {"blocked"}, "app_discord": {"blocked"}, "csrf": {b.csrf()}}
@@ -279,29 +266,24 @@ func TestParentApps(t *testing.T) {
 
 func TestReportDayPicker(t *testing.T) {
 	r := newRig(t)
-	r.s.Store.AddUsage(kidA, storeUsage(map[string]int{"dinosaurs": 2}))
 	r.s.Store.AddGame(kidA, 10)
 	r.s.Store.AddAppClosed(kidA, "roblox")
 	r.now = r.now.Add(24 * time.Hour)
 	b := &browser{r: r, t: t, cookies: map[string]*http.Cookie{}}
 	b.login("2468")
 	today := b.send("GET", "/parent?lang=en", nil, "").Body.String()
-	if !strings.Contains(today, "Searches on 2026-11-04") || strings.Contains(today, "dinosaurs") {
-		t.Fatal("today is picked by default and has no searches")
+	if !strings.Contains(today, `<h3 id="day-h">PC apps closed on 2026-11-04</h3>`) || strings.Contains(today, "<span>Roblox</span>") {
+		t.Fatal("today is picked by default and has no closed apps")
 	}
 	y := b.send("GET", "/parent?lang=en&a=0&day=2026-11-03", nil, "").Body.String()
-	for _, want := range []string{"Searches on 2026-11-03", "<span>dinosaurs</span> <span class=\"muted\">2</span>", "PC apps closed on 2026-11-03", "<span>Roblox</span>", `day=2026-11-03&amp;lang=en#day-h" aria-current="date"`, "PC games"} {
+	for _, want := range []string{`<h3 id="day-h">PC apps closed on 2026-11-03</h3>`, "<span>Roblox</span> <span class=\"muted\">1</span>", `day=2026-11-03&amp;lang=en#day-h" aria-current="date"`, "PC games"} {
 		if !strings.Contains(y, want) {
 			t.Errorf("picked day lacks %q", want)
 		}
 	}
-	if odd := b.send("GET", "/parent?lang=en&day=2020-01-01", nil, "").Body.String(); !strings.Contains(odd, "Searches on 2026-11-04") {
+	if odd := b.send("GET", "/parent?lang=en&day=2020-01-01", nil, "").Body.String(); !strings.Contains(odd, "PC apps closed on 2026-11-04") {
 		t.Error("a day outside the 7 days falls back to today")
 	}
-}
-
-func storeUsage(searches map[string]int) store.Usage {
-	return store.Usage{Browser: "chrome", Searches: searches}
 }
 
 // P2-161: the topic filter switch. Old config files load with it on; the parent page shows it checked,
@@ -360,7 +342,12 @@ func TestTopicFilterSwitch(t *testing.T) {
 func TestTopicCategorySwitches(t *testing.T) {
 	r := newRig(t)
 	st := decodeState(t, r.do(req{path: "/v1/state", token: tokA}))
-	if len(st.Cats) != len(core.CatKeys) {
+	for _, key := range core.OptionalCats {
+		if on, ok := st.Cats[key]; !ok || on {
+			t.Fatal("optional topic not explicitly off", key)
+		}
+	}
+	if len(st.Cats) != len(core.CatKeys)+len(core.OptionalCats) {
 		t.Fatalf("state cats: %v", st.Cats)
 	}
 	for _, k := range core.CatKeys {

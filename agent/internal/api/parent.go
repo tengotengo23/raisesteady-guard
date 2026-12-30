@@ -43,8 +43,11 @@ const (
 )
 
 type session struct {
-	csrf string
-	exp  time.Time
+	account string
+	pinSalt string
+	csrf    string
+	exp     time.Time
+	window  grantWindow
 	// setup marks the session of the first-run form (P2-194). It carries the
 	// form's CSRF token and nothing else: it never counts as signed in.
 	setup bool
@@ -57,7 +60,25 @@ func (s *Server) parentRoutes(mux *http.ServeMux) {
 		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write(appCSS)
 	})
+	// Keep the parent interface offline. Never mount the template filesystem.
+	for _, name := range []string{"geist-latin.woff2", "geist-cyrillic.woff2", "noto-sans-georgian.woff2", "orbitron-variable.woff2", "OFL.txt"} {
+		mux.HandleFunc("GET /parent/fonts/"+name, func(w http.ResponseWriter, r *http.Request) {
+			data, err := webFS.ReadFile("web/fonts/" + name)
+			if err != nil {
+				http.NotFound(w, r)
+				return
+			}
+			mime := "font/woff2"
+			if name == "OFL.txt" {
+				mime = "text/plain; charset=utf-8"
+			}
+			w.Header().Set("Content-Type", mime)
+			w.Header().Set("Cache-Control", "private, no-cache")
+			_, _ = w.Write(data)
+		})
+	}
 	mux.HandleFunc("/parent/state", s.handleSetupState)
+	mux.HandleFunc("/parent/recheck", s.post(true, s.handleRecheck))
 	mux.HandleFunc("/parent/setup", s.post(false, s.handleSetup))
 	mux.HandleFunc("/parent/login", s.post(false, s.handleLogin))
 	mux.HandleFunc("/parent/logout", s.post(true, s.handleLogout))
@@ -67,9 +88,20 @@ func (s *Server) parentRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/parent/pin", s.post(true, s.handleChangePin))
 	mux.HandleFunc("/parent/pause", s.post(true, s.handlePause))
 	mux.HandleFunc("/parent/tutor", s.post(true, s.handleTutorSettings))
+	mux.HandleFunc("/parent/tutor-check", s.post(true, s.handleReadyCheck))
+	mux.HandleFunc("/parent/access", s.post(true, s.handleAccess))
+	mux.HandleFunc("/parent/lesson", s.post(true, s.launchLesson))
+	s.offlineRoutes(mux)
+	mux.HandleFunc("/study/policy", s.lessonAction)
+	mux.HandleFunc("/study/reserve", s.lessonAction)
+	mux.HandleFunc("/study/cancel", s.lessonAction)
+	mux.HandleFunc("/study/turn", s.lessonAction)
+	mux.HandleFunc("/study/end", s.lessonAction)
 	mux.HandleFunc("/parent/news", s.post(true, s.handleNews))
 	mux.HandleFunc("/parent/request", s.post(true, s.handleRequestAnswer))
 	mux.HandleFunc("/parent/apps", s.post(true, s.handleApps))
+	mux.HandleFunc("/parent/policy", s.post(true, s.handlePolicy))
+	mux.HandleFunc("/parent/words", s.post(true, s.handleWords))
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/" {
 			http.Redirect(w, r, "/parent", http.StatusSeeOther)
@@ -87,7 +119,7 @@ func (s *Server) parentRoutes(mux *http.ServeMux) {
 func (s *Server) htmlHeaders(w http.ResponseWriter) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	h.Set("X-Frame-Options", "DENY")
 }
 
@@ -118,25 +150,45 @@ func (s *Server) anySession(r *http.Request) (string, *session) {
 	if err != nil || !core.ValidToken(c.Value) {
 		return "", nil
 	}
+	// Resolve outside the session lock. A session may be presented from
+	// multiple connections. Refuse an unknown or different owner without
+	// logging out the legitimate parent on another account.
+	account := s.parentAccount(r)
+	if account == "" {
+		return "", nil
+	}
+	salt := s.Config().Pin.Salt
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 	now := s.now()
 	for k, v := range s.sessions {
-		if now.After(v.exp) {
+		if !v.window.valid(now, v.exp) {
 			delete(s.sessions, k)
 		}
 	}
 	for k, v := range s.sessions {
-		if core.ConstantTimeEqual(k, c.Value) {
+		if core.ConstantTimeEqual(k, c.Value) && v.account == account {
+			if !v.setup && v.pinSalt != salt {
+				delete(s.sessions, k)
+				return "", nil
+			}
 			return k, v
 		}
 	}
 	return "", nil
 }
 
-func (s *Server) newSession() (string, *session) { return s.addSession(false) }
+func (s *Server) parentAccount(r *http.Request) string {
+	if s.ParentAccount == nil {
+		return ""
+	}
+	return s.ParentAccount(r.RemoteAddr, s.Port)
+}
 
-func (s *Server) addSession(setup bool) (string, *session) {
+func (s *Server) addSession(setup bool, account, salt string) (string, *session) {
+	if account == "" {
+		return "", nil
+	}
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 	if s.sessions == nil {
@@ -152,10 +204,12 @@ func (s *Server) addSession(setup bool) (string, *session) {
 		delete(s.sessions, oldest)
 	}
 	tok := core.NewToken()
-	ss := &session{csrf: core.NewToken(), exp: s.now().Add(sessionTTL), setup: setup}
+	ttl := sessionTTL
 	if setup {
-		ss.exp = s.now().Add(setupTTL)
+		ttl = setupTTL
 	}
+	now := s.now()
+	ss := &session{account: account, pinSalt: salt, csrf: core.NewToken(), exp: now.Add(ttl), setup: setup, window: newGrantWindow(now, ttl)}
 	s.sessions[tok] = ss
 	return tok, ss
 }
@@ -204,8 +258,11 @@ func AskSetupState(port int) (bool, error) {
 func (s *Server) setupRedirect(w http.ResponseWriter, r *http.Request, lang, msg string) {
 	q := url.Values{}
 	q.Set("lang", lang)
-	q.Set("err", msg)
 	f := r.PostForm
+	if f.Get("_unsaved") == "1" {
+		msg = "not_saved"
+	}
+	q.Set("err", msg)
 	if b := f.Get("band"); b != "" {
 		q.Set("band", b)
 	}
@@ -217,16 +274,32 @@ func (s *Server) setupRedirect(w http.ResponseWriter, r *http.Request, lang, msg
 	}
 	if f.Get("news") != "on" {
 		q.Set("news", "off")
+	} else {
+		q.Set("news", "on")
 	}
 	http.Redirect(w, r, "/parent?"+q.Encode()+"#msg", http.StatusSeeOther)
 }
 
+func (s *Server) canSetup(w http.ResponseWriter, r *http.Request, lang string, cfg core.Config) bool {
+	if s.SetupAllowed != nil && s.SetupAllowed(r.RemoteAddr, cfg.Port, cfg.SetupOwner) {
+		return true
+	}
+	s.htmlHeaders(w)
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	http.Error(w, T(lang, "setup_owner"), http.StatusForbidden)
+	return false
+}
+
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, lang string, _ *session, _ string) {
-	if !s.Config().SetupPending {
+	cfg := s.Config()
+	if !cfg.SetupPending {
 		s.redirect(w, r, lang, "", "")
 		return
 	}
 	f := r.PostForm
+	if !s.canSetup(w, r, lang, cfg) {
+		return
+	}
 	_, sess := s.setupSession(r)
 	if sess == nil || !core.ConstantTimeEqual(f.Get("csrf"), sess.csrf) {
 		s.setupRedirect(w, r, lang, "stale")
@@ -262,11 +335,11 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, lang string
 	if f.Get("news") == "on" {
 		newsChoice = core.NewsOn
 	}
-	err = s.update(func(c *core.Config) error {
+	err = s.updateForm(r, func(c *core.Config) error {
 		if !c.SetupPending {
 			return errSetupDone
 		}
-		c.Pin, c.SetupPending = h, false
+		c.Pin, c.SetupPending, c.SetupOwner = h, false, ""
 		c.News = newsChoice
 		for i := range c.Accounts {
 			c.Accounts[i].Settings = st
@@ -289,7 +362,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, lang string
 		}
 	}
 	s.sessMu.Unlock()
-	tok, _ := s.newSession()
+	tok, _ := s.addSession(false, sess.account, h.Salt)
 	setCookie(w, sessionCookie, tok, 0)
 	s.redirect(w, r, lang, "ok", "setup_done", "sec", "setup")
 }
@@ -321,14 +394,18 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, d pageData, l
 	d.Setup, d.Title = true, T(lang, "setup_title")
 	d.MsgKind, d.Msg = "", ""
 	switch k := q.Get("err"); k {
-	case "stale", "bad_input", "setup_age", "setup_pin":
+	case "policyFailed", "changed", "stale", "bad_input", "not_saved", "setup_age", "setup_pin":
 		d.MsgKind, d.Msg = "err", T(lang, k)
 	case "setup_agree":
 		d.MsgKind, d.Msg = "err", T(lang, "setup_agree_err")
 	}
 	tok, sess := s.setupSession(r)
 	if sess == nil {
-		tok, sess = s.addSession(true)
+		tok, sess = s.addSession(true, s.parentAccount(r), "")
+		if sess == nil {
+			http.Error(w, T(lang, "stale"), http.StatusForbidden)
+			return
+		}
 		setCookie(w, sessionCookie, tok, 0)
 	}
 	d.CSRF = sess.csrf
@@ -338,7 +415,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, d pageData, l
 	}
 	d.SetupAgree = q.Get("agree") == "1"
 	d.SetupDNS = q.Get("dns") != "off"
-	d.SetupNews = q.Get("news") != "off"
+	d.SetupNews = q.Get("news") == "on"
 	d.WholeComputer = s.WholeComputer
 	if s.LocalAccounts != nil {
 		var names []string
@@ -377,6 +454,7 @@ func (s *Server) post(needAuth bool, fn postFunc) http.HandlerFunc {
 			http.Error(w, "bad form", http.StatusBadRequest)
 			return
 		}
+		r.PostForm.Del("_unsaved")
 		lang := r.PostForm.Get("lang")
 		if !validLang(lang) {
 			lang = pickLang(r)
@@ -394,11 +472,26 @@ func (s *Server) post(needAuth bool, fn postFunc) http.HandlerFunc {
 				return
 			}
 		}
+		r.PostForm.Del("_changed")
+		if needAuth {
+			c := s.Config()
+			if !validForm(r, c) {
+				s.redirect(w, r, lang, "err", "changed", "a", strconv.Itoa(formAccount(r, c)), "sec", sectionOf(r))
+				return
+			}
+		}
 		fn(w, r, lang, sess, tok)
 	}
 }
 
 func (s *Server) redirect(w http.ResponseWriter, r *http.Request, lang, kind, msg string, extra ...string) {
+	if r.PostForm.Get("_changed") == "1" {
+		kind, msg = "err", "changed"
+		extra = append(extra, "sec", sectionOf(r))
+	}
+	if r.PostForm.Get("_unsaved") == "1" {
+		kind, msg = "err", "not_saved"
+	}
 	q := url.Values{}
 	q.Set("lang", lang)
 	if kind != "" {
@@ -417,7 +510,7 @@ func (s *Server) redirect(w http.ResponseWriter, r *http.Request, lang, kind, ms
 
 // Where each saved section lands in web/parent.html: its heading ("<sec>-h"), except the limits,
 // which land on their Apply now button, so its answer right below is in view (P2-271).
-var secAnchor = map[string]string{"tutor": "tutor-h", "accounts": "accounts-h", "apps": "apps-h", "limits": "limits-apply", "news": "news-h", "pause": "pause-h", "pin": "pin-h", "requests": "requests-h"}
+var secAnchor = map[string]string{"now": "now-h", "browsers": "browsers-h", "tutor": "tutor-h", "accounts": "accounts-h", "apps": "apps-h", "limits": "limits-apply", "news": "news-h", "pause": "pause-h", "pin": "pin-h", "requests": "requests-h", "ready": "ready", "words": "words-h"}
 
 func setCookie(w http.ResponseWriter, name, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/parent", MaxAge: maxAge, HttpOnly: true, SameSite: http.SameSiteStrictMode})
@@ -433,9 +526,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, lang string
 	ok, left, retry, err := s.Lock.VerifyKey("parent", cfg.Pin, r.PostForm.Get("pin"))
 	switch {
 	case ok:
-		tok, _ := s.newSession()
-		// A session cookie (no Max-Age): it ends with the browser, and the
-		// server forgets the session after 10 minutes anyway.
+		tok, session := s.addSession(false, s.parentAccount(r), cfg.Pin.Salt)
+		if session == nil {
+			http.Error(w, T(lang, "stale"), http.StatusForbidden)
+			return
+		}
+		// Some browsers restore session cookies. The server still checks
+		// the account, PIN generation and absolute deadline on each use.
 		setCookie(w, sessionCookie, tok, 0)
 		s.redirect(w, r, lang, "", "")
 	case errors.Is(err, core.ErrLocked):
@@ -454,6 +551,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, lang strin
 }
 
 func formAccount(r *http.Request, cfg core.Config) int {
+	if r.PostForm.Has("accountID") {
+		return indexOfSID(&cfg, r.PostForm.Get("accountID"))
+	}
 	i, err := strconv.Atoi(r.PostForm.Get("a"))
 	if err != nil || i < 0 || i >= len(cfg.Accounts) {
 		return -1
@@ -512,7 +612,7 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request, lang string,
 		return
 	}
 	sid := cfg.Accounts[i].SID
-	err := s.update(func(c *core.Config) error {
+	err := s.updateForm(r, func(c *core.Config) error {
 		j := indexOfSID(c, sid)
 		if j < 0 {
 			return errors.New("account gone")
@@ -520,6 +620,12 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request, lang string,
 		c.UTCOffsetMin = tz
 		st := &c.Accounts[j].Settings
 		st.Band, st.BrowseMin, st.VideoMin = f.Get("band"), browse, video
+		if !canStudy(st.Band) {
+			st.StudyEnabled = false
+		}
+		if !teen(st.Band) {
+			st.StudyOnline = false
+		}
 		st.Bedtime = core.Bedtime{Start: bs, End: be}
 		st.Allow, st.Block = allow, block
 		for _, d := range allow {
@@ -538,6 +644,12 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request, lang string,
 		st.Weekend, st.Homework = wk, hw
 		st.SearchesOff = f.Get("searches") != "on"
 		st.TopicsOff = f.Get("topics") != "on"
+		if f.Get("optionalTopics") == "1" {
+			st.OptIn = map[string]bool{}
+			for _, key := range core.OptionalCats {
+				st.OptIn[key] = f.Get("cat_"+key) == "on"
+			}
+		}
 		st.CatsOff = nil
 		for _, k := range core.CatKeys {
 			if f.Get("cat_"+k) != "on" {
@@ -565,7 +677,7 @@ func (s *Server) handleDefaults(w http.ResponseWriter, r *http.Request, lang str
 		return
 	}
 	sid := cfg.Accounts[i].SID
-	err := s.update(func(c *core.Config) error {
+	err := s.updateForm(r, func(c *core.Config) error {
 		j := indexOfSID(c, sid)
 		if j < 0 {
 			return errors.New("account gone")
@@ -610,7 +722,7 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, lang str
 		s.redirect(w, r, lang, "err", "no_accounts", "sec", "accounts")
 		return
 	}
-	err := s.update(func(c *core.Config) error {
+	err := s.updateForm(r, func(c *core.Config) error {
 		base := c.Accounts[0].Settings
 		old := map[string]core.Account{}
 		for _, a := range c.Accounts {
@@ -644,7 +756,7 @@ func (s *Server) handleAccounts(w http.ResponseWriter, r *http.Request, lang str
 	s.redirect(w, r, lang, "ok", "saved", "sec", "accounts")
 }
 
-func (s *Server) handleChangePin(w http.ResponseWriter, r *http.Request, lang string, _ *session, _ string) {
+func (s *Server) handleChangePin(w http.ResponseWriter, r *http.Request, lang string, ss *session, _ string) {
 	f := r.PostForm
 	cfg := s.Config()
 	ok, left, retry, err := s.Lock.VerifyKey("parent", cfg.Pin, f.Get("pinNow"))
@@ -666,10 +778,18 @@ func (s *Server) handleChangePin(w http.ResponseWriter, r *http.Request, lang st
 		s.redirect(w, r, lang, "err", "pin_mismatch", "sec", "pin")
 		return
 	}
-	if err := s.update(func(c *core.Config) error { c.Pin = h; return nil }); err != nil {
+	if err := s.updateForm(r, func(c *core.Config) error { c.Pin = h; return nil }); err != nil {
 		s.redirect(w, r, lang, "err", "bad_input", "sec", "pin")
 		return
 	}
+	// The old generation cannot regain access, even if the parent reuses
+	// the same digits. Only the browser that verified the PIN gets a new cookie.
+	s.sessMu.Lock()
+	clear(s.sessions)
+	clear(s.lessons)
+	s.sessMu.Unlock()
+	tok, _ := s.addSession(false, ss.account, h.Salt)
+	setCookie(w, sessionCookie, tok, 0)
 	s.redirect(w, r, lang, "ok", "pin_changed", "sec", "pin")
 }
 
@@ -696,17 +816,21 @@ func (s *Server) handlePause(w http.ResponseWriter, r *http.Request, lang string
 		return
 	}
 	sid := cfg.Accounts[i].SID
-	err := s.update(func(c *core.Config) error {
+	err := s.updateForm(r, func(c *core.Config) error {
 		j := indexOfSID(c, sid)
 		if j < 0 {
 			return errors.New("account gone")
 		}
+		c.Accounts[j].PauseRevision = c.SettingsVersion + 1
 		c.Accounts[j].PauseUntil = until
 		return nil
 	})
 	if err != nil {
 		s.redirect(w, r, lang, "err", "bad_input", "a", a, "sec", "pause")
 		return
+	}
+	if until != "" {
+		s.pagePasses.endUsed(sid)
 	}
 	s.redirect(w, r, lang, "ok", "pause_saved", "a", a, "sec", "pause")
 }
@@ -725,7 +849,7 @@ func (s *Server) handleNews(w http.ResponseWriter, r *http.Request, lang string,
 		s.redirect(w, r, lang, "err", "bad_input", "a", a, "sec", "news")
 		return
 	}
-	err := s.update(func(c *core.Config) error {
+	err := s.updateForm(r, func(c *core.Config) error {
 		switch act {
 		case "on":
 			c.News = core.NewsOn
@@ -805,7 +929,9 @@ func (s *Server) fillNews(d *pageData, cfg core.Config, lang string) {
 }
 
 // handleRequestAnswer answers one of the child's requests (P2-160, F6).
-func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lang string, _ *session, _ string) {
+func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lang string, ss *session, token string) {
+	s.requestMu.Lock()
+	defer s.requestMu.Unlock()
 	f := r.PostForm
 	cfg := s.Config()
 	i := formAccount(r, cfg)
@@ -820,6 +946,35 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lan
 			s.redirect(w, r, lang, "err", "req_gone", "a", a, "sec", "requests")
 			return
 		}
+		s.answers.note(sid, store.Request{Kind: "video", VideoID: f.Get("id")}, "revoked", s.now())
+		s.Store.Refuse(sid, "revoked", "video", f.Get("id")) // until tomorrow, also after a restart (P2-418)
+		_ = s.Store.Save()
+		s.redirect(w, r, lang, "ok", "req_done", "a", a, "sec", "requests")
+		return
+	}
+	if f.Get("answer") == "revoke-site" {
+		if !s.sitePasses.revoke(sid, f.Get("id"), s.now()) {
+			s.redirect(w, r, lang, "err", "req_gone", "a", a, "sec", "requests")
+			return
+		}
+		s.answers.note(sid, store.Request{Kind: "site", Domain: f.Get("id")}, "revoked", s.now())
+		s.Store.Refuse(sid, "revoked", "site", f.Get("id"))
+		s.dropPendingPages(sid, f.Get("id"), "")
+		_ = s.Store.Save()
+		s.redirect(w, r, lang, "ok", "req_done", "a", a, "sec", "requests")
+		return
+	}
+	if f.Get("answer") == "revoke-page" {
+		p, ok := s.pagePasses.take(sid, f.Get("id"), s.now())
+		if !ok {
+			s.redirect(w, r, lang, "err", "req_gone", "a", a, "sec", "requests")
+			return
+		}
+		q := store.Request{Kind: "site", Domain: p.Domain, PageOnce: true, Path: p.Path}
+		s.answers.note(sid, q, "revoked", s.now())
+		s.Store.Refuse(sid, "revoked", refusalItem(q)...)
+		s.dropPendingPages(sid, p.Domain, p.Path)
+		_ = s.Store.Save()
 		s.redirect(w, r, lang, "ok", "req_done", "a", a, "sec", "requests")
 		return
 	}
@@ -835,6 +990,25 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lan
 		s.redirect(w, r, lang, "err", "req_gone", "a", a, "sec", "requests")
 		return
 	}
+	if req.Kind == "video" && (ans == "video15" || ans == "supervise") {
+		if key := s.videoWait(cfg.Accounts[i], s.now()); key != "" {
+			s.redirect(w, r, lang, "err", key, "a", a, "sec", "requests")
+			return
+		}
+	}
+	if req.Kind == "video" && ans == "supervise" && videoIDPattern.MatchString(req.VideoID) {
+		s.handoff(w, r, lang, ss, token, cfg, i, "together", req.VideoID, func() bool {
+			_, ok := s.Store.TakeRequest(sid, req.ID)
+			if ok {
+				if old := s.videoPasses.active(cfg.Accounts[i], s.now()); old != nil {
+					s.videoPasses.revoke(cfg.Accounts[i], old.VideoID)
+				}
+				s.answers.note(sid, *req, "approved", s.now())
+			}
+			return ok
+		})
+		return
+	}
 	if req.Kind == "time" && strings.HasPrefix(ans, "finish-") {
 		n, _ := strconv.Atoi(strings.TrimPrefix(ans, "finish-"))
 		if !s.startFinish(cfg.Accounts[i], f.Get("day"), n, false, req.ID) {
@@ -844,9 +1018,30 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lan
 		s.redirect(w, r, lang, "ok", "req_done", "a", a, "sec", "requests")
 		return
 	}
+	// "Allow until 16:05" and "Allow this page once" grant exactly the time the form showed: shorter if the
+	// page sat open, never past an hour from now or midnight, and an out-of-date form changes nothing (G11).
+	// Neither beats a pause, bedtime, homework time or a used-up day (P2-418): the request then waits.
+	var until time.Time
+	if req.Kind == "site" && (ans == "hour" || ans == "page") {
+		ms, err := strconv.ParseInt(f.Get("until"), 10, 64)
+		until = time.UnixMilli(ms).In(s.now().Location())
+		if err != nil || !until.After(s.now()) {
+			s.redirect(w, r, lang, "err", "stale", "a", a, "sec", "requests")
+			return
+		}
+		if end := siteEnd(s.now()); until.After(end) {
+			until = end
+		}
+		if key := s.siteWait(cfg.Accounts[i], s.now()); key != "" {
+			s.redirect(w, r, lang, "err", key, "a", a, "sec", "requests")
+			return
+		}
+	}
 	switch {
 	case ans == "no":
 	case req.Kind == "site" && ans == "allow":
+	case req.Kind == "site" && ans == "hour":
+	case req.Kind == "site" && ans == "page" && req.PageOnce:
 	case req.Kind == "video" && ans == "video15" && videoIDPattern.MatchString(req.VideoID):
 	case req.Kind == "time" && (ans == "15" || ans == "30"):
 	default:
@@ -857,11 +1052,24 @@ func (s *Server) handleRequestAnswer(w http.ResponseWriter, r *http.Request, lan
 		s.redirect(w, r, lang, "err", "req_gone", "a", a, "sec", "requests")
 		return
 	}
+	if ans == "no" {
+		s.answers.note(sid, *req, "declined", s.now())
+		s.Store.Refuse(sid, "declined", refusalItem(*req)...) // until tomorrow, also after a restart (P2-418)
+		if req.Kind == "site" && !req.PageOnce {
+			s.dropPendingPages(sid, req.Domain, "")
+		}
+	} else {
+		s.answers.note(sid, *req, "approved", s.now())
+	}
 	switch ans {
 	case "video15":
 		s.videoPasses.issue(cfg.Accounts[i], req.VideoID, s.now())
+	case "page":
+		s.pagePasses.issue(sid, pagePass{Ref: req.Ref, Domain: req.Domain, Path: req.Path, Until: until})
+	case "hour":
+		s.sitePasses.issue(sid, req.Domain, until, cfg.Accounts[i].Block)
 	case "allow":
-		err := s.update(func(c *core.Config) error {
+		err := s.updateForm(r, func(c *core.Config) error {
 			j := indexOfSID(c, sid)
 			if j < 0 {
 				return errors.New("account gone")
@@ -922,10 +1130,8 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request, lang string,
 		}
 	}
 	sid := acct.SID
-	if gm > acct.GameMinutes(s.Bands) {
-		s.Store.ResetGameWarned(sid)
-	}
-	err := s.update(func(c *core.Config) error {
+
+	err := s.updateForm(r, func(c *core.Config) error {
 		j := indexOfSID(c, sid)
 		if j < 0 {
 			return errors.New("account gone")
@@ -944,6 +1150,9 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request, lang string,
 	if err != nil {
 		s.redirect(w, r, lang, "err", "bad_input", "a", a, "sec", "apps")
 		return
+	}
+	if gm > acct.GameMinutes(s.Bands) {
+		s.Store.ResetGameWarned(sid)
 	}
 	s.redirect(w, r, lang, "ok", "saved", "a", a, "sec", "apps")
 }
@@ -981,11 +1190,25 @@ type browserView struct {
 	Name, Account, State, Text string
 	Detail                     string
 	Attention                  bool
+	// P2-416: ok, outdated, mismatch, unknown, missing, stale, waiting or unsupported;
+	// its short name; the steps that fix it (none when it is ok).
+	Kind, Label string
+	Fix         []string
 }
 
 // Keep connection status separate from version parity. A recent report
 // records contact only. It cannot prove enforcement in a running browser.
+// browserRow is one browser's line on the parent page: its state, the version check and,
+// since P2-416, what kind of problem it has and the steps that fix it.
 func browserRow(b BrowserStatus, expected, lang string) (browserView, bool) {
+	v, ok := browserText(b, expected, lang)
+	if ok && b.ClosedFolder == "" && !b.Flatpak {
+		fillFix(&v, b, expected, lang)
+	}
+	return v, ok
+}
+
+func browserText(b BrowserStatus, expected, lang string) (browserView, bool) {
 	v := browserView{Name: b.Name, Account: b.Account, State: b.State}
 	if v.Account == core.AllSID {
 		v.Account = ""
@@ -994,7 +1217,21 @@ func browserRow(b BrowserStatus, expected, lang string) (browserView, bool) {
 	if b.AgoMin >= 1 {
 		ago = fmt.Sprintf(T(lang, "ago_min"), b.AgoMin)
 	}
+	if b.LastContact != "" {
+		ago += " (" + b.LastContact + ")"
+	}
+	if b.ClosedFolder != "" {
+		v.Text, v.Attention = fmt.Sprintf(T(lang, "closedFolder"), b.ClosedFolder), true
+		return v, true
+	}
+	if b.Flatpak {
+		v.Text, v.Attention = T(lang, "flatpakPolicy"), true
+		return v, true
+	}
 	switch b.State {
+	case "unverified":
+		v.Text, v.Attention = T(lang, "policy_incomplete"), true
+		return v, true
 	case "active":
 		v.Text = fmt.Sprintf(T(lang, "st_active"), ago)
 	case "set":
@@ -1004,8 +1241,14 @@ func browserRow(b BrowserStatus, expected, lang string) (browserView, bool) {
 			return v, true
 		}
 		v.Text = fmt.Sprintf(T(lang, "ext_stale"), ago)
-	case "waiting", "closed":
-		v.Text = T(lang, "st_"+b.State)
+	case "waiting":
+		v.Text, v.Detail, v.Attention = T(lang, "st_waiting"), T(lang, "ext_open"), true
+		if b.LastContact != "" {
+			v.Text += " · " + fmt.Sprintf(T(lang, "ext_stale"), ago)
+		}
+		return v, true
+	case "closed":
+		v.Text, v.Detail, v.Attention = T(lang, "st_closed"), T(lang, "ext_supported"), true
 		return v, true
 	default:
 		return browserView{}, false
@@ -1032,6 +1275,11 @@ type reqView struct {
 	ID, Kind, Domain string
 	VideoID          string
 	Text, Note, When string
+	Hour             bool   // a site request: offer "Allow until" first (G11)
+	Until            string // its end as the button shows it, 15:04
+	UntilMs          int64  // the same end, sent back with the answer
+	PageOnce         bool   // a request for one page: offer "Allow this page once" first (P2-418)
+	Page             string // that page as the parent sees it: site and path, never a query
 }
 
 type appOpt struct {
@@ -1064,6 +1312,14 @@ type dayRuleView struct {
 var tzOffsets = []int{-720, -660, -600, -570, -540, -480, -420, -360, -300, -240, -210, -180, -120, -60, 0, 60, 120, 180, 210, 240, 270, 300, 330, 345, 360, 390, 420, 480, 525, 540, 570, 600, 630, 660, 720, 765, 780, 840}
 
 type pageData struct {
+	Policies             []PolicyChoice
+	AdminConnection      bool
+	Rebuilt              []string
+	PauseProof           string
+	Forms                []formState
+	SetupSnapshot        string
+	Access               *AccessView
+	IdleOptions          []int
 	Finish               *store.Finish
 	Tutor                tutorView
 	Lang, AppName, Title string
@@ -1086,9 +1342,12 @@ type pageData struct {
 	LocalAccounts        []acctOpt
 	Everyone             bool
 	WholeComputer        bool
+	FirefoxFamilyLock    bool
 	// 0.3.0 (P2-160)
 	Requests      []reqView
 	VideoPasses   []reqView
+	SitePasses    []reqView
+	PagePasses    []reqView // pages allowed once (P2-418)
 	MultiAccounts bool
 	Paused        bool
 	PausedText    string
@@ -1101,10 +1360,13 @@ type pageData struct {
 	GameMin       int
 	Apps          []appView
 	Day           string
-	DaySearches   []store.Count
 	DayApps       []countView
-	SearchesDay   string
 	AppsClosedDay string
+	Subjects      []countView // searches of the last seven days by subject, in groups of five
+	SubjectsState string      // whether they are counted now
+	HasWords      bool        // words from before 0.9.0 are still kept
+	WordsOpen     bool        // the parent asked to see them
+	WordDays      []store.DayDetail
 	// The first-run form (P2-194)
 	Setup       bool
 	Terms       []termBlock
@@ -1121,6 +1383,10 @@ type pageData struct {
 	// The self-updater (P2-260)
 	UpdateLine    string
 	UpdateFailing bool
+	// Right now (P2-416)
+	Now *nowView
+	// Ready is "Check this computer before subscribing" in the Guard AI card (P2-416).
+	Ready *readyView
 }
 
 func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
@@ -1134,7 +1400,7 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 		setCookie(w, "kg_lang", l, 365*24*3600)
 	}
 	cfg := s.Config()
-	d := pageData{Lang: lang, AppName: core.AppName, Title: T(lang, "title"), Langs: Langs}
+	d := pageData{Lang: lang, AppName: core.AppName, Title: T(lang, "title"), Langs: Langs, WholeComputer: s.WholeComputer}
 	// Messages come only from our fixed keys, never from the query text itself.
 	if k := q.Get("err"); k != "" {
 		d.MsgKind = "err"
@@ -1145,19 +1411,25 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 		case "locked":
 			n, _ := atoiRange(q.Get("wait"), 0, 60)
 			d.Msg = fmt.Sprintf(T(lang, "locked"), n)
-		case "stale", "bad_input", "no_accounts", "pin_mismatch", "req_gone", "passInvalid", "finishGone":
+		case "changed", "policyReviewError", "stale", "bad_input", "not_saved", "no_accounts", "pin_mismatch", "req_gone", "passInvalid", "finishGone", "accessError", "words_kept",
+			"req_wait_pause", "req_wait_bed", "req_wait_hw", "req_wait_time",
+			"req_wait_site_pause", "req_wait_site_bed", "req_wait_site_hw", "req_wait_site_time":
 			d.Msg = T(lang, k)
 		default:
 			d.MsgKind = ""
 		}
-	} else if k := q.Get("ok"); k == "saved" || k == "pin_changed" || k == "req_done" || k == "pause_saved" || k == "setup_done" {
+	} else if k := q.Get("ok"); k == "saved" || k == "pin_changed" || k == "req_done" || k == "pause_saved" || k == "setup_done" || k == "access_parent" || k == "access_together" || k == "access_child" || k == "words_deleted" {
 		d.MsgKind, d.Msg = "ok", T(lang, k)
 	}
 	switch sec := q.Get("sec"); sec {
-	case "limits", "accounts", "pin", "pause", "requests", "apps", "setup", "news", "tutor":
+	case "limits", "accounts", "pin", "pause", "requests", "apps", "setup", "news", "tutor", "now", "browsers", "ready", "words":
 		d.MsgSec = sec
 	}
 	if cfg.SetupPending {
+		if !s.canSetup(w, r, lang, cfg) {
+			return
+		}
+		d.SetupSnapshot = fingerprint(cfg, -1, "setup")
 		s.setupPage(w, r, d, lang)
 		return
 	}
@@ -1168,6 +1440,14 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 		_ = pageTmpl.Execute(w, d)
 		return
 	}
+	if s.ReviewPolicies != nil {
+		d.Policies = s.ReviewPolicies()
+		d.AdminConnection = s.canReview(r)
+	}
+	if s.RebuiltPolicies != nil {
+		d.Rebuilt = s.RebuiltPolicies()
+	}
+	d.Forms = formStates(cfg)
 	d.LoggedIn, d.CSRF = true, sess.csrf
 	i, ok := atoiRange(q.Get("a"), 0, len(cfg.Accounts)-1)
 	if !ok {
@@ -1175,6 +1455,21 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 	}
 	acct := cfg.Accounts[i]
 	d.Account, d.Settings = i, acct.Settings
+	d.PauseProof = s.pauseText(acct, lang)
+	if q.Get("ok") == "saved" && s.PolicyState != nil {
+		state := s.PolicyState()
+		d.Msg = T(lang, state)
+		if state == "policyFailed" {
+			d.MsgKind = "err"
+		}
+	}
+	if d.WholeComputer && d.Settings.FamilyDNSOff && s.FirefoxFamilyLock != nil {
+		d.FirefoxFamilyLock = s.FirefoxFamilyLock()
+	}
+	for minutes := 1; minutes <= 30; minutes++ {
+		d.IdleOptions = append(d.IdleOptions, minutes)
+	}
+	d.Access = s.Access.View(cfg, cfg.Accounts[i], s.now())
 	d.Tutor = s.tutorView(cfg, i)
 	d.Finish = s.Store.Today(acct.SID).Finish(acct, s.now())
 	d.AccountName = acct.Name
@@ -1216,6 +1511,7 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.fillExtras(&d, cfg, i, lang)
+	s.fillSubjects(&d, acct, lang, q.Get("words") == "1")
 	s.fillNews(&d, cfg, lang)
 	expectedExtension := s.fillUpdate(&d, lang)
 	for _, r := range Reasons {
@@ -1225,12 +1521,17 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.Browsers != nil {
 		for _, b := range s.Browsers() {
+			if !rowFor(b, acct) {
+				continue // never mix one account's browsers into another's page (P2-416)
+			}
 			if v, ok := browserRow(b, expectedExtension, lang); ok {
 				d.CheckBrowser = d.CheckBrowser || v.Attention
 				d.Browsers = append(d.Browsers, v)
 			}
 		}
 	}
+	s.fillNow(&d, cfg, i, lang, q.Get("ok") == "rechecked")
+	s.fillReady(&d, cfg, i, lang)
 	found := false
 	for _, o := range tzOffsets {
 		d.TZ = append(d.TZ, tzOpt{Value: o, Label: core.FormatOffset(o), Selected: o == cfg.UTCOffsetMin})
@@ -1269,10 +1570,21 @@ func (s *Server) fillExtras(d *pageData, cfg core.Config, i int, lang string) {
 			until := time.UnixMilli(pass.Until).In(now.Location()).Format("15:04")
 			d.VideoPasses = append(d.VideoPasses, reqView{Account: j, VideoID: pass.VideoID, Text: fmt.Sprintf(T(lang, "video_active"), name, until)})
 		}
+		for _, p := range s.openSites(a, now) {
+			d.SitePasses = append(d.SitePasses, reqView{Account: j, Domain: p.Site, Text: fmt.Sprintf(T(lang, "site_active"), name, p.Site, p.Until.In(now.Location()).Format("15:04"))})
+		}
+		for _, p := range s.pagePasses.active(a.SID, now) {
+			d.PagePasses = append(d.PagePasses, reqView{Account: j, ID: p.Ref, Page: p.Domain + p.Path, Text: fmt.Sprintf(T(lang, "page_active"), name, p.Until.In(now.Location()).Format("15:04"))})
+		}
 		for _, q := range s.Store.Requests(a.SID) {
 			v := reqView{Account: j, ID: q.ID, Kind: q.Kind, Domain: q.Domain, When: q.At.In(now.Location()).Format("2006-01-02 15:04")}
 			if q.Kind == "site" {
 				v.Text = fmt.Sprintf(T(lang, "req_site"), name, q.Domain)
+				if q.PageOnce {
+					v.Text, v.PageOnce, v.Page = fmt.Sprintf(T(lang, "req_page"), name), true, q.Domain+q.Path
+				}
+				end := siteEnd(now)
+				v.Hour, v.Until, v.UntilMs = true, end.Format("15:04"), end.UnixMilli()
 			} else if q.Kind == "video" {
 				v.VideoID = q.VideoID
 				v.Text = fmt.Sprintf(T(lang, "req_video"), name)
@@ -1321,7 +1633,6 @@ func (s *Server) fillExtras(d *pageData, cfg core.Config, i int, lang string) {
 		d.Apps = append(d.Apps, v)
 	}
 	det := s.Store.Detail(acct.SID, d.Day)
-	d.DaySearches = det.Searches
 	for _, c := range det.AppsClosed {
 		name := c.Key
 		for _, app := range s.Apps {
@@ -1331,6 +1642,5 @@ func (s *Server) fillExtras(d *pageData, cfg core.Config, i int, lang string) {
 		}
 		d.DayApps = append(d.DayApps, countView{Name: name, Count: c.Count})
 	}
-	d.SearchesDay = fmt.Sprintf(T(lang, "searches_day"), d.Day)
 	d.AppsClosedDay = fmt.Sprintf(T(lang, "apps_closed_day"), d.Day)
 }

@@ -3,3 +3,5 @@ dist/
 *.pem
 node_modules/
 agent/rsrc_windows_*.syso
+agent/internal/api/web/offline/rules/
+*.gguf

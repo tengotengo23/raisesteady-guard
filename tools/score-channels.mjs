@@ -39,13 +39,13 @@ const DAY = 86400000;
 // Publisher types that are not independent creators: public broadcasters, legacy networks, government agencies
 // and their science and children's arms, big-media explainer brands and their studios.
 export const INSTITUTIONAL = [
-  'pbs', 'bbc', 'cbeebies', 'bitesize', 'nat ?geo', 'national geographic', 'discovery', 'animal planet', 'smithsonian',
+  'pbs', 'bbc', 'cbeebies', 'bitesize', 'gpb', 'nat ?geo', 'national geographic', 'discovery', 'animal planet', 'smithsonian',
   'nasa', 'noaa', 'ted-?ed', 'tedx', 'scishow', 'complexly', 'crash ?course', 'kika', 'zdf', 'kqed', 'wnet',
   'cnn', 'itv', 'channel 4', 'deutsche welle', 'france tv', 'nhk', 'vox', 'wired', 'buzzfeed', 'disney', 'nickelodeon',
-  'nick jr', 'cartoon network', 'netflix', 'hbo', 'mtv', 'warner', 'paramount', 'sony', 'viacom', 'sesame',
+  'nick jr', 'cartoon network', 'netflix', 'hbo', 'mtv', 'warner', 'paramount', 'sony', 'viacom', 'sesame', 'd billions',
   'natural history museum', 'science museum', 'british museum', 'museum', 'university', 'institute', 'institution',
-  'college', 'harvard', 'stanford', 'oxford', 'cambridge', 'government', 'ministry', 'penguin', 'random house',
-  'scholastic', 'hachette', 'россия', 'первый канал', 'нтв', 'стс', 'карусель', 'мультиландия', 'союзмультфильм', 'рутуб',
+  'college', 'harvard', 'stanford', 'yale', 'princeton', 'columbia', 'oxford', 'cambridge', 'government', 'ministry', 'penguin', 'random house',
+  'scholastic', 'hachette', 'common sense media', 'be smart', 'insider science', 'россия', 'первый канал', 'нтв', 'стс', 'карусель', 'мультиландия', 'союзмультфильм', 'рутуб',
 ];
 // Short names that are also ordinary words or letters ("Little Fox", "Ted's Workshop", "mit" in German): they count
 // only as the whole channel name or handle, or next to a network word ("Fox Kids", "Sky News", "TED Talks", "MIT OpenCourseWare").
@@ -64,7 +64,7 @@ export function isInstitutional(name, handle) {
   return [n, h].some((t) => INST_FULL_RE.test(t) || INST_SHORT_RE.test(t) || INST_WHOLE_RE.test(t.replace(/[^\p{L}\p{N}]+/gu, '')));
 }
 // Hook formats (titles): consumption, bait and overstimulation.
-export const HOOK_RE = /unboxing|unbox|satisfying|toy haul|surprise eggs?|(?:\$[\d,.]+k?|\d+ ?(?:hours?|days?|minutes?|layers?|foods?)|slime|food|eating|spicy|viral|vs\.? \w+|hot|ice|no) challenge\b|challenge (?:accepted|gone wrong)|\b(?:extreme|impossible|last to)\b[^|]{0,30}\bchallenge\b|\bprank|gone wrong|last to leave|\bgiveaway|\btiktok|\broblox|\bminecraft|\bfortnite|\basmr\b|\breacts? to\b|mukbang|try not to|\b24 hours?\b|\b100 layers|\bvs\.? .* vs\b|челлендж|пранк|распаковка|анбоксинг|тик ?ток|роблокс|майнкрафт|реакция на/iu;
+export const HOOK_RE = /unboxing|unbox|satisfying|toy haul|surprise eggs?|full episodes?|episode compilation|(?:\$[\d,.]+k?|\d+ ?(?:hours?|days?|minutes?|layers?|foods?)|slime|food|eating|spicy|viral|vs\.? \w+|hot|ice|no) challenge\b|challenge (?:accepted|gone wrong)|\b(?:extreme|impossible|last to)\b[^|]{0,30}\bchallenge\b|\bprank|gone wrong|last to leave|\bgiveaway|\btiktok|\broblox|\bminecraft|\bfortnite|\basmr\b|\breacts? to\b|mukbang|try not to|\b24 hours?\b|\b100 layers|\bvs\.? .* vs\b|челлендж|пранк|трейлер|распаковка|анбоксинг|тик ?ток|роблокс|майнкрафт|реакция на|ყველა სერია|შავი პარასკევ/iu;
 // Hyped titles: all-caps runs, stacked marks, shock words.
 export const HYPE_RE = /!{2,}|\?!|!\?|you won'?t believe|insane|shocking|mind[- ]?blowing|\bomg\b|\bepic\b|craziest|\b(?:[A-ZА-Я]{4,}[ ,:!?-]+){3,}|🤯|😱|🔥/u;
 // What the feed is for (public, neutral words): making, building, repairing, explaining, reading aloud, drawing,

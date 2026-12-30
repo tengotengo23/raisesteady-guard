@@ -92,18 +92,18 @@ func sorted(m map[string]int, max int) []Count {
 // DayDetail is the part of the report for one picked day.
 type DayDetail struct {
 	Day        string
-	Searches   []Count // most first
+	Searches   []Count // words from versions before 0.9.0, most first
 	AppsClosed []Count // app id -> times closed
 	GameMin    int
 }
 
-// Detail returns one day's searches and closed apps.
+// Detail returns one day's closed apps, game time and words from an earlier version.
 func (s *Store) Detail(sid, day string) DayDetail {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := DayDetail{Day: day}
 	if d := s.data.Accounts[sid][day]; d != nil {
-		out.Searches = sorted(d.Searches, MaxSearchesPerDay)
+		out.Searches = sorted(d.Searches, 0)
 		out.AppsClosed = sorted(d.AppsClosed, 0)
 		out.GameMin = d.GameSec / 60
 	}
@@ -112,7 +112,7 @@ func (s *Store) Detail(sid, day string) DayDetail {
 
 // ---- requests from the child (P2-160, F6) ----
 
-// Request is one open request for a site, one video or more time.
+// Request is one open request for a site, one page, one video or more time.
 type Request struct {
 	ID      string    `json:"id"`
 	Kind    string    `json:"kind"` // "site", "video" or "time"
@@ -120,6 +120,12 @@ type Request struct {
 	VideoID string    `json:"videoId,omitempty"` // only the public ID, never the watch URL
 	Note    string    `json:"note,omitempty"`
 	At      time.Time `json:"at"`
+	// One page of a site (P2-418): the path (no query or fragment) and the extension's opaque reference stay
+	// in memory only. The file keeps just the flag, and Open drops such a request: after a restart its page is
+	// unknown, and a page request must never turn into a request for the whole site.
+	PageOnce bool   `json:"page,omitempty"`
+	Path     string `json:"-"`
+	Ref      string `json:"-"`
 }
 
 // CleanNote trims a note, drops control characters and cuts it to MaxNoteLen characters.
@@ -183,7 +189,7 @@ func (s *Store) addRequest(sid, kind, domain, videoID, note string) (dup bool) {
 	now := s.Now()
 	note = CleanNote(note)
 	l := s.data.Requests[sid]
-	if n := len(l); n > 0 && l[n-1].Kind == kind && l[n-1].Domain == domain && l[n-1].VideoID == videoID {
+	if n := len(l); n > 0 && !l[n-1].PageOnce && l[n-1].Kind == kind && l[n-1].Domain == domain && l[n-1].VideoID == videoID {
 		l[n-1].At = now
 		if note != "" {
 			l[n-1].Note = note
@@ -198,6 +204,61 @@ func (s *Store) addRequest(sid, kind, domain, videoID, note string) (dup bool) {
 	s.data.Requests[sid] = l
 	s.dirty = true
 	return false
+}
+
+// AddPageRequest records a request for one page of a site. Asking again for the same page, from any tab,
+// keeps one item: its time, note and reference are refreshed, its page never changes. dup is true then.
+func (s *Store) AddPageRequest(sid, domain, path, ref, note string) (dup bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.data.Requests == nil {
+		s.data.Requests = map[string][]Request{}
+	}
+	s.pruneRequests()
+	now := s.Now()
+	note = CleanNote(note)
+	l := s.data.Requests[sid]
+	for i := range l {
+		if l[i].Kind == "site" && l[i].PageOnce && l[i].Domain == domain && l[i].Path == path {
+			if l[i].Ref != ref {
+				// A different browser session must get a fresh parent decision.
+				l[i].ID, l[i].Note = core.RandomHex(8), ""
+			}
+			l[i].At, l[i].Ref = now, ref
+			if note != "" {
+				l[i].Note = note
+			}
+			s.dirty = true
+			return true
+		}
+	}
+	l = append(l, Request{ID: core.RandomHex(8), Kind: "site", Domain: domain, PageOnce: true, Path: path, Ref: ref, Note: note, At: now})
+	if len(l) > MaxRequests {
+		l = l[len(l)-MaxRequests:]
+	}
+	s.data.Requests[sid] = l
+	s.dirty = true
+	return false
+}
+
+// dropPageRequests forgets page requests loaded from the file: their page was never written.
+func (s *Store) dropPageRequests() {
+	for sid, l := range s.data.Requests {
+		keep := l[:0:0]
+		for _, r := range l {
+			if !r.PageOnce {
+				keep = append(keep, r)
+			}
+		}
+		if len(keep) != len(l) {
+			s.dirty = true
+		}
+		if len(keep) == 0 {
+			delete(s.data.Requests, sid)
+		} else {
+			s.data.Requests[sid] = keep
+		}
+	}
 }
 
 // Requests returns an account's open requests, newest first.

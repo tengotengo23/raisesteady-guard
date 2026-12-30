@@ -35,8 +35,19 @@ const bool = (v) => {
   return undefined;
 };
 
-// The five category switches (P2-294); the same keys as background/topics.js SWITCHABLE.
-export const CAT_KEYS = ['identity', 'violence', 'origins', 'occult', 'bait'];
+// An upgrade must not enable new family choices on its own. Older services
+// have no controls for these keys and may send only the original five.
+const OPTIONAL_TOPICS = ['nasa', 'monuments', 'politics'];
+export const CAT_KEYS = ['identity', 'violence', 'origins', 'occult', 'bait', ...OPTIONAL_TOPICS];
+
+export function topicSwitches(cats, topics = true, policy = {}) {
+  const enabled = {};
+  for (const key of CAT_KEYS) {
+    const fallback = !OPTIONAL_TOPICS.includes(key) && topics !== false;
+    enabled[key] = pick(bool(cats?.[key]), bool(policy?.[key]), fallback);
+  }
+  return enabled;
+}
 
 /** Managed mode = the policy carries an agent token or an age band. */
 export function isManaged(managed) {
@@ -76,8 +87,7 @@ export function resolveConfig({ bands, managed, local, agent, uiLang, localExtra
   // 'sexual' has no switch. topics:false (old settings) turns every switchable category off.
   const catSrc = isObj(m ? a?.cats : s.cats) ? (m ? a.cats : s.cats) : {};
   const catPol = m && isObj(m.cats) ? m.cats : {};
-  const cats = {};
-  for (const k of CAT_KEYS) cats[k] = pick(bool(catSrc[k]), bool(catPol[k]), topics);
+  const cats = topicSwitches(catSrc, topics, catPol);
   return {
     ageBand: bandEntry.id || ageBand,
     finishSelf: !m && s.finishSelf === true && !!s.pin,

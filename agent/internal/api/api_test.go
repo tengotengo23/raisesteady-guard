@@ -55,7 +55,8 @@ func newRig(t *testing.T) *rig {
 	now := func() time.Time { return r.now }
 	st, _ := store.Open("", now)
 	r.s = &Server{
-		Port: 47615, Bands: &d.Bands, Store: st, Lock: &core.Lockout{Now: now}, Now: now,
+		ParentAccount: func(string, int) string { return "fixture-parent" },
+		Port:          47615, Bands: &d.Bands, Store: st, Lock: &core.Lockout{Now: now}, Now: now,
 		Apps:   d.Apps.Apps,
 		Config: func() core.Config { r.mu.Lock(); defer r.mu.Unlock(); return r.cfg.Clone() },
 		Save: func(c core.Config) error {
@@ -428,8 +429,8 @@ func TestParentLoginAndCookie(t *testing.T) {
 	}
 	en := b.send("GET", "/parent?lang=en", nil, "").Body.String()
 	for _, want := range []string{"Active · extension seen 3 min ago", "Settings set · extension not active yet", "Closed · not supported", "Log out",
-		"What stays on this PC: minutes per day, the names of sites visited (no full addresses), blocked pages, search words (unless you switch them off), game minutes and closed apps, for 30 days, and your child&#39;s requests, for 7 days. Nothing is sent to RaiseSteady.",
-		"What leaves this PC: while the family DNS filter is on, your child&#39;s browsers look up site names through AdGuard DNS Family (a public filter); while focus mode is on, the chosen videos are loaded from YouTube.",
+		"Free Guard keeps your activity reports on this PC. It records daily time, site names, blocks, search subjects in groups of five (if switched on), game time and closed apps for 30 days. Requests stay here for 7 days. Guard does not upload these reports to RaiseSteady.",
+		"Guard checks GitHub for updates automatically. Browsers check their extension stores. If enabled, AdGuard Family DNS receives site names, YouTube receives video IDs for previews or suggestions, and RaiseSteady receives requests for parent news. These services can see your IP address.",
 		"It protects web browsers (Chrome, Edge, Brave, Firefox) and the PC games and chat apps in the list above.", "Other programs are not covered.", "Summer time is not followed", `name="familyDns" aria-describedby="familyDns-hint" checked`, "Family DNS filter (AdGuard DNS Family)", `<option value="0" selected>`, "1 wrong PIN tries today"} {
 		if !strings.Contains(en, want) {
 			t.Errorf("English page lacks %q", want)
@@ -490,7 +491,7 @@ func TestParentCSRFAndOrigin(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Location"), "ok=saved") || r.saves != 1 || a.Band != "9-12" || a.BrowseMin != 100 || a.VideoMin != 50 || !a.FocusMode || a.Adblock || !a.FamilyDNSOff || len(a.Allow) != 1 || r.cfg.SettingsVersion != 2 {
 		t.Fatalf("save: %s %+v", w.Header().Get("Location"), a)
 	}
-	if !strings.Contains(b.send("GET", w.Header().Get("Location"), nil, "").Body.String(), "Saved. It applies now.") {
+	if !strings.Contains(b.send("GET", w.Header().Get("Location"), nil, "").Body.String(), "Saved.") {
 		t.Fatal("saved message not shown")
 	}
 	// P2-271: the page lands on "Apply now" (id limits-apply), and the answer shows right under it;
@@ -499,7 +500,10 @@ func TestParentCSRFAndOrigin(t *testing.T) {
 		t.Fatalf("save does not land on the section: %s", w.Header().Get("Location"))
 	}
 	page := b.send("GET", w.Header().Get("Location"), nil, "").Body.String()
-	iBed, iApply, iMsg, iWeekend := strings.Index(page, `id="bedEnd"`), strings.Index(page, `id="limits-apply">Apply now<`), strings.Index(page, "Saved. It applies now."), strings.Index(page, `name="weekendOn"`)
+	iBed, iApply, iMsg, iWeekend := strings.Index(page, `id="bedEnd"`), strings.Index(page, `id="limits-apply">Apply now<`), strings.Index(page, "Saved."), strings.Index(page, `name="weekendOn"`)
+	if strings.Contains(page, "It applies now.") {
+		t.Fatal("save is not proof of application")
+	}
 	if iBed < 0 || iApply < iBed || iMsg < iApply || iWeekend < iMsg {
 		t.Fatalf("apply now / message order: bed %d apply %d msg %d weekend %d", iBed, iApply, iMsg, iWeekend)
 	}
@@ -566,6 +570,34 @@ func TestParentAccountsAndPin(t *testing.T) {
 	w = b.send("POST", "/parent/pin", url.Values{"csrf": {b.csrf()}, "pinNow": {"97531"}, "pinNew": {"1234"}, "pinAgain": {"4321"}}, o)
 	if !strings.Contains(w.Header().Get("Location"), "err=pin_mismatch") || !r.cfg.Pin.Check("97531") {
 		t.Fatal("mismatched PINs accepted")
+	}
+}
+
+func TestParentOfflineFonts(t *testing.T) {
+	b := &browser{r: newRig(t), t: t, cookies: map[string]*http.Cookie{}}
+	p := b.send("GET", "/parent", nil, "")
+	if !strings.Contains(p.Header().Get("Content-Security-Policy"), "font-src 'self';") {
+		t.Fatal("parent fonts should only load locally")
+	}
+	css := b.send("GET", "/parent/app.css", nil, "").Body.String()
+	faces := regexp.MustCompile(`url\("fonts/([a-z-]+\.woff2)"\)`).FindAllStringSubmatch(css, -1)
+	if len(faces) != 4 || strings.Contains(css, "https:") {
+		t.Fatal("expected four local font faces")
+	}
+	for _, face := range faces {
+		w := b.send("GET", "/parent/fonts/"+face[1], nil, "")
+		if w.Code != 200 || w.Header().Get("Content-Type") != "font/woff2" || !strings.HasPrefix(w.Body.String(), "wOF2") {
+			t.Errorf("missing font %s", face[1])
+		}
+	}
+	licenses := b.send("GET", "/parent/fonts/OFL.txt", nil, "")
+	if licenses.Code != 200 || strings.Count(licenses.Body.String(), "Copyright 20") < 3 {
+		t.Error("missing font licenses")
+	}
+	for _, path := range []string{"/parent/fonts/", "/parent/fonts/parent.html", "/parent/fonts/unknown.woff2"} {
+		if b.send("GET", path, nil, "").Code != http.StatusNotFound {
+			t.Errorf("unexpected font path %s", path)
+		}
 	}
 }
 

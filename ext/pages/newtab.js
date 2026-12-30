@@ -1,7 +1,9 @@
 // New tab: greeting, time left, safe search, age-based activities, bookmarks and curated videos.
+import { APP_NAME } from '../ui/brand.js';
 import { loadI18n, applyI18n, fmtMinutes } from '../ui/i18n.js';
-import { api, getStatus, bandBookmarks, bookmarkTiles, setMeter } from '../ui/page.js';
+import { api, el, getStatus, bandBookmarks, bookmarkTiles, setMeter } from '../ui/page.js';
 import { hostOf, inDomains } from '../background/domains.js';
+import { setupEmergency } from '../ui/emergency.js';
 import { setupLearning } from '../ui/learn.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,14 +27,27 @@ function showTime(t, s) {
 async function main() {
   const [t, learn] = await Promise.all([loadI18n('core'), loadI18n('learn')]);
   applyI18n(t);
+  setupEmergency($('sos'), t).catch(() => {});
+  $('retryStatus').onclick = () => {
+    $('retryStatus').disabled = true;
+    $('statusText').textContent = t('statusWait');
+    refresh();
+  };
   const updateLearning = setupLearning(learn);
+  $('brand').textContent = APP_NAME;
   $('greet').textContent = greeting(t);
   let latest = 0, view;
   async function refresh() {
     const request = ++latest;
-    const state = await getStatus();
+    const state = await getStatus(5000);
     if (request !== latest) return;
+    $('statusNotice').hidden = !!state;
+    $('retryStatus').hidden = !!state;
+    $('retryStatus').disabled = false;
+    if (!state) $('statusText').textContent = t('statusMissing');
+    $('timeTitle').parentElement.hidden = !state;
     if (state) showTime(t, state);
+    else $('finishTime').hidden = true;
     updateLearning(state);
 
     const stopped = !state || state.paused || state.bedtimeActive;
@@ -46,7 +61,7 @@ async function main() {
     $('search').hidden = stopped || learningOnly;
     const videos = !stopped && !learningOnly && !state.finish?.until && !state.videoOver && !state.youtubeBlocked && state.config.focusMode !== false;
     const ageBand = state?.config.ageBand;
-    const key = [ageBand, stopped, learningOnly, videos, state?.libraryBlocked, state?.youtubeBlocked, state?.bibleAllowed].join('/');
+    const key = [ageBand, stopped, learningOnly, videos, state?.libraryBlocked, state?.youtubeBlocked, state?.bibleAllowed, state?.config?.band?.youtubeMode, state?.config?.lang].join('/');
     if (key === view?.key) return;
     const current = { key };
     view = current;
@@ -65,12 +80,29 @@ async function main() {
 
     if (!videos) return;
     try {
-      const { renderVideoGrid } = await import('../ui/video-grid.js');
+      const { renderVideoGrid, showPreviews } = await import('../ui/video-grid.js');
       if (current !== view) return;
       const grid = document.createElement('div');
       await renderVideoGrid(grid, { ageBand, lang: t.lang, limit: 8 });
       if (current !== view || !grid.childElementCount) return;
       $('videoGrid').replaceChildren(...grid.childNodes);
+      // No video to offer: point to a lesson on this page. It needs no internet (P2-418, G13).
+      const first = $('learnCards').querySelector('button:not([data-activity="study"], [data-activity="audiobook"])');
+      if (!$('videoGrid').querySelector('.kgv-card') && !$('learn').hidden && first) {
+        const words = await loadI18n('focus', t.lang);
+        if (current !== view) return;
+        const lesson = el('button', { type:'button', id:'tryLesson', class:'kg-btn', text:words('gridLesson'),
+          onclick:() => { first.scrollIntoView({ block:'center' }); first.focus(); } });
+        $('videoGrid').append(lesson);
+      }
+      const button = $('showPreviews');
+      button.hidden = $('previewNotice').hidden = !$('videoGrid').querySelector('.kgv-card');
+      button.onclick = () => {
+        if (current !== view) return;
+        showPreviews($('videoGrid'));
+        button.hidden = $('previewNotice').hidden = true;
+        $('videoGrid').querySelector('.kgv-card')?.focus();
+      };
       $('vids').hidden = false;
     } catch { /* Videos are optional. The page works without them. */ }
   }
@@ -86,5 +118,14 @@ async function main() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
   await refresh();
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  const quiet = $('quietHelp');
+  if (quiet?.open) {
+    quiet.open = false;
+    quiet.querySelector('summary')?.focus();
+  }
+});
 
 main();

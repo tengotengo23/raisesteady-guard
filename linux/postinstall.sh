@@ -1,10 +1,11 @@
 #!/bin/sh
-# RaiseSteady Guard package: after install or upgrade (deb: configure; rpm: $1 = 1 or 2).
-# It asks nothing. The program writes the safe browser settings, enables and
+# RaiseSteady Guard package: after install or upgrade (deb: configure; rpm: $1 =
+# how many versions are listed: 1 or 2, more after an update that broke off).
+# It asks nothing. The program enables and
 # starts the service, and on a new install opens the parent page for the person
 # at the screen: the first-run setup (terms, age, PIN) is on that page.
 case "${1:-configure}" in
-  configure|1|2) ;;
+  configure|[1-9]*) ;;
   *) exit 0 ;;
 esac
 if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database -q /usr/share/applications >/dev/null 2>&1 || true; fi

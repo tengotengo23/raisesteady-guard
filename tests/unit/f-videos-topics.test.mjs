@@ -31,7 +31,7 @@ test('built-in video: date string to time; bad entries dropped', () => {
 });
 
 test('feeds down: the built-in list alone fills the grid, marked saved', () => {
-  const lists = mergeLists(chans, { [A]: { videos: [], failAt: 1 } }, { [A]: [saved('aaaaaaaaaa1', 'Rivers', '20')], [B]: [saved('bbbbbbbbbb1', 'Stars', '21'), saved('bbbbbbbbbb2', 'Moon', '19')] });
+  const lists = mergeLists(chans, { [A]: { videos: [], failAt: 1 } }, { [A]: [saved('aaaaaaaaaa1', 'Rivers', '20')], [B]: [saved('bbbbbbbbbb1', 'Lakes', '21'), saved('bbbbbbbbbb2', 'Waterfalls', '19')] });
   const out = mixVideos(lists, { limit: 12 });
   assert.equal(out.length, 3);
   assert.ok(out.every((v) => v.src === 'saved'));
@@ -141,10 +141,10 @@ test('the page checks always get the helpline list, also with the topic filter o
   const on = topicsValue({ topics: true, allow: ['x.org'] }, topicData);
   assert.equal(on.on, true); assert.ok(on.data); assert.deepEqual(on.allow, ['x.org']);
   const off = topicsValue({ topics: false, allow: [] }, topicData);
-  // P2-294 (behaviour the brief requires): the legacy switch turns off the five switchable categories,
+  // The legacy switch turns off the original categories and leaves opt-in choices off,
   // but sexual content has no switch, so the page checks still get the data and still catch it.
   assert.equal(off.on, true); assert.ok(off.data);
-  assert.deepEqual(off.cats, { identity: false, violence: false, origins: false, occult: false, bait: false });
+  assert.deepEqual(off.cats, { identity: false, violence: false, origins: false, occult: false, bait: false, nasa: false, monuments: false, politics: false });
   const offM = sandbox.KGTopics.create(off.data, { cats: off.cats });
   assert.equal(offM.matchTitle('sexy dance video').hit, true);
   assert.equal(offM.matchTitle('lgbt pride for kids').hit, false);

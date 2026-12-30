@@ -17,6 +17,8 @@ const CSS = `
 .kgv-card:hover { transform: translateY(-2px); border-color: var(--kg-accent); }
 .kgv-card:focus-visible { outline: 3px solid var(--kg-focus); outline-offset: 2px; }
 .kgv-thumb { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--kg-soft); }
+.kgv-play { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; margin: .8rem .8rem .2rem; border-radius: 50%; background: var(--kg-soft); color: var(--kg-accent); }
+.kgv-play::after { content: ''; border: .5rem solid transparent; border-left: .8rem solid currentColor; transform: translateX(.36rem); }
 .kgv-title { padding: 0 12px; font-weight: 650; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .kgv-ch { padding: 0 12px; font-size: var(--kg-size-s, 0.9375rem); color: var(--kg-text-2); overflow-wrap: anywhere; }
 .kgv-saved { margin: 12px 0 0; color: var(--kg-text-2); font-size: var(--kg-size-s, 0.9375rem); }
@@ -46,16 +48,31 @@ function el(tag, cls, text) {
 export function videoCard(v, t) {
   const a = el('a', 'kgv-card');
   a.href = `https://www.youtube.com/watch?v=${v.id}`;
+  a.referrerPolicy = 'no-referrer';
   a.setAttribute('aria-label', t('cardLabel', { title: v.title, channel: v.channel }));
-  const img = el('img', 'kgv-thumb');
-  img.src = `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`;
-  img.alt = '';
-  img.loading = 'lazy';
-  img.decoding = 'async';
-  img.width = 320; img.height = 180;
-  img.addEventListener('error', () => { img.removeAttribute('src'); }, { once: true });
-  a.append(img, el('span', 'kgv-title', v.title), el('span', 'kgv-ch', v.channel));
+  const play = el('span', 'kgv-play');
+  play.setAttribute('aria-hidden', 'true');
+  a.append(play, el('span', 'kgv-title', v.title), el('span', 'kgv-ch', v.channel));
   return a;
+}
+
+// The default shelf uses bundled titles. Never persist this choice or carry
+// it across rotations, profile changes or tabs.
+export function showPreviews(grid) {
+  for (const play of grid.querySelectorAll('.kgv-play')) {
+    const id = new URL(play.parentElement.href).searchParams.get('v');
+    if (!id || !ID_RE.test(id)) continue;
+    const img = el('img', 'kgv-thumb');
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.crossOrigin = 'anonymous';
+    img.loading = 'lazy';
+    img.decoding = 'async';
+    img.width = 320; img.height = 180;
+    img.addEventListener('error', () => img.replaceWith(play), { once: true });
+    img.src = `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+    play.replaceWith(img);
+  }
 }
 
 /**

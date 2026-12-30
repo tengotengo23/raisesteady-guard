@@ -59,10 +59,18 @@ func TestTutorConsentAndScope(t *testing.T) {
 	post(plan, tokA, 403)
 	r.now = r.now.Add(-8 * time.Hour)
 	b.login("2468")
+	state := func(tok string) string { return r.do(req{path: "/v1/state", token: tok}).Body.String() }
+	if strings.Contains(state(tokA), "lessonsErased") {
+		t.Fatal("an erasure before the parent asked for one")
+	}
 	change(b.csrf(), "disable")
 	post(plan, tokA, 403)
 	if p := r.s.Store.Tutor(kidA, "subtract", "plan"); p.Checks != 0 {
 		t.Fatal("not erased")
+	}
+	// The child's browser learns the moment, to clear its own list of solved examples; other children do not.
+	if want := fmt.Sprintf(`"lessonsErased":%d,`, r.now.Unix()); !strings.Contains(state(tokA), want) || strings.Contains(state(tokB), "lessonsErased") {
+		t.Fatal("the browser is not told about the erasure")
 	}
 }
 

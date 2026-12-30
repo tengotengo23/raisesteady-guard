@@ -13,6 +13,11 @@ import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const tag = args.find((a) => /^v\d+\.\d+\.\d+$/.test(a));
+// The shared feed cannot exclude 0.7.3 installations with incomplete recovery data.
+if (tag === 'v0.9.0') {
+  console.error('Update held. Verify legacy recovery and separate eligibility before offering 0.9.0.');
+  process.exit(1);
+}
 const dry = args.includes('--dry-run');
 const opt = (n, d) => (args.includes(n) ? args[args.indexOf(n) + 1] : d);
 const repo = opt('--repo', 'tengotengo23/raisesteady-guard');
