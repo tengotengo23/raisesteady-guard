@@ -1,0 +1,75 @@
+# After a release. The published older version on clean computers: each one has to find the new
+# version at the public address by itself, check the signature and install it, and keep the age,
+# the limit, the time used, the PIN and the browser identity. Start it by hand when update.json of
+# the new release is public: gh workflow run public-update.yml -f from=0.7.3 -f to=0.9.0
+name: public update
+
+on:
+  push:
+    branches: [verify/guard-0.9.0-upgrade]
+    paths: ["tests/upgrade/public.*", ".github/workflows/public-update.yml"]
+  workflow_dispatch:
+    inputs:
+      from:
+        description: "A published version that updates itself (0.4.6 or newer)"
+        type: string
+        required: true
+        default: "0.7.3"
+      to:
+        description: "The latest release"
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  FROM: ${{ inputs.from || '0.7.2' }}
+  TO: ${{ inputs.to || '0.7.3' }}
+
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-24.04 deb, on: ubuntu-24.04, kind: deb }
+          - { name: ubuntu-24.04 archive, on: ubuntu-24.04, kind: tar }
+          - { name: ubuntu-24.04 arm64 deb, on: ubuntu-24.04-arm, kind: deb }
+          - { name: ubuntu-22.04 deb, on: ubuntu-22.04, kind: deb }
+          - { name: debian-13 deb, on: ubuntu-24.04, kind: deb, image: "docker.io/library/debian:13" }
+          - { name: fedora-44 rpm, on: ubuntu-24.04, kind: rpm, image: "registry.fedoraproject.org/fedora:44" }
+          - { name: fedora-45 rpm, on: ubuntu-24.04, kind: rpm, image: "registry.fedoraproject.org/fedora:45" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: A throwaway computer
+        if: matrix.image
+        run: bash tests/upgrade/container.sh ${{ matrix.image }}
+      - name: The published version updates itself
+        run: |
+          zone=UTC; [ "$(date -u +%H)" -lt 12 ] || zone=Asia/Kamchatka # far from midnight
+          sudo timedatectl set-timezone $zone
+          if [ -n "${{ matrix.image }}" ]; then run() { sudo podman exec -w /kg kgpc "$@"; }; else run() { sudo "$@"; }; fi
+          run bash tests/upgrade/public.sh ${{ matrix.kind }} "$FROM" "$TO"
+
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-2022, windows-2025, windows-11-arm]
+    name: ${{ matrix.on }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: The published version updates itself
+        shell: pwsh
+        run: |
+          Set-TimeZone -Id $(if ((Get-Date).ToUniversalTime().Hour -lt 12) { 'UTC' } else { 'Russia Time Zone 11' }) # far from midnight
+          pwsh -NoProfile -File tests\upgrade\public.ps1 -From $env:FROM -To $env:TO -Disposable
+          if ($LASTEXITCODE -ne 0) { throw "failed: $LASTEXITCODE" }
