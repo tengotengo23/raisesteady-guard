@@ -167,15 +167,14 @@ function build(target, dev) {
   for (const name of ['geist-latin.woff2', 'geist-cyrillic.woff2', 'noto-sans-georgian.woff2', 'orbitron-variable.woff2', 'OFL.txt']) {
     copyFileSync(join(ROOT, 'agent/internal/api/web/fonts', name), join(fonts, name));
   }
-  // Some browsers only ship region names for the OS language. Keep the
-  // chosen language available offline even when the browser lacks that locale.
+  // Some browsers only ship region names for the OS language, so the names of the countries
+  // travel with the numbers. They come from the source and never from this computer's Node:
+  // its versions differ in a few names, and the stores' files must equal every later build.
   const regional = join(out, 'data', 'emergency.json');
   const emergency = readJSON(regional);
-  emergency.labels = {};
   for (const lang of ['en', 'ka', 'ru']) {
-    if (!Intl.DisplayNames.supportedLocalesOf([lang]).length) fail('Region names require full ICU: ' + lang);
-    const names = new Intl.DisplayNames([lang], { type: 'region' });
-    emergency.labels[lang] = Object.fromEntries(Object.keys(emergency.numbers).map(c => [c, names.of(c)]));
+    const without = Object.keys(emergency.numbers).filter((c) => !emergency.labels?.[lang]?.[c]);
+    if (without.length) fail(`shared/emergency.json: no ${lang} name for ${without.join(' ')}: run tools/update-emergency.mjs`);
   }
   writeJSON(regional, emergency);
   // Licences and attributions of the lists and datasets ship inside every build and zip.

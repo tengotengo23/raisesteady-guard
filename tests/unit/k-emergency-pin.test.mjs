@@ -31,6 +31,19 @@ test('the data: over 200 countries, the main numbers, EU and EEA on 112, no reti
   for (const v of Object.values(N)) for (const n of [].concat(v)) assert.match(n, /^[0-9]{0,6}$/);
 });
 
+test('the names of the countries come from the source, so every computer builds the same extension', () => {
+  const letters = { en: /^\p{Lu}/u, ka: /[\u10d0-\u10ff]/, ru: /[\u0400-\u04ff]/ };
+  assert.deepEqual(Object.keys(data.labels), Object.keys(letters));
+  for (const [lang, letter] of Object.entries(letters)) {
+    assert.deepEqual(Object.keys(data.labels[lang]), Object.keys(N), lang);
+    for (const [c, name] of Object.entries(data.labels[lang])) assert.ok(name !== c && letter.test(name), `${lang} ${c}: ${name}`);
+  }
+  assert.deepEqual(['en', 'ka', 'ru'].map((lang) => data.labels[lang].GE), ['Georgia', 'საქართველო', 'Грузия']);
+  // Node's own names differ from one version to the next: the build may not ask for them.
+  assert.doesNotMatch(read('tools/build-ext.mjs'), /\bIntl\b|localeCompare|toLocale/);
+  assert.equal(read('ext/data/emergency.json'), read('shared/emergency.json'), 'run tools/build-ext.mjs');
+});
+
 test('the time zone comes first, then the browser region, then the region of the language', () => {
   assert.equal(browserRegion(['en-US', 'en'], N, 'Asia/Tbilisi', data.zones), 'GE', 'an en-US browser in Georgia');
   assert.equal(browserRegion(['en-US'], N, 'Etc/UTC', data.zones), 'US', 'no country for the zone: the language region');
