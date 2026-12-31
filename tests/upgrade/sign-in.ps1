@@ -253,9 +253,11 @@ try {
       Check 'service-account-with-two-persons-refused' ($s.session -eq 0 -and $s.login -eq '403' -and $s.text.Contains($denied)) (Show $s)
       $id = [int][regex]::Match((quser 2>$null | Select-String '^\s*kgremote').Line, '\s(\d+)\s+Active').Groups[1].Value
       logoff $id
-      for ($n = 0; $n -lt 30 -and (quser 2>$null | Select-String '^\s*kgremote'); $n++) { Start-Sleep 1 }
+      # Guard refuses a sign-in while a session starts or ends. quser stops naming the
+      # person a moment before Windows has ended the session: wait until it has gone.
+      for ($n = 0; $n -lt 30 -and (qwinsta 2>$null | Select-String "\s$id\s+[A-Za-z]+"); $n++) { Start-Sleep 1 }
       $s = PageAs 'service-one-again' $system
-      Check 'service-account-with-one-person-again' ($s.login -eq '303' -and $s.open) (Show $s)
+      Check 'service-account-with-one-person-again' ($s.login -eq '303' -and $s.open) "$(Show $s), session $id gone after $n looks"
     }
     Set-Content -LiteralPath "$work\stop.txt" 'stop'
   }
