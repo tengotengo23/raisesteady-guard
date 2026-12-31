@@ -1,4 +1,5 @@
-# Verification branch only, not a release: how Windows describes the session a parent sits at.
+# Verification branch only, not a release: the tougher sign-in test on the
+# setup built before the fix for overlapping requests. It has to miss there.
 name: probe
 on:
   push:
@@ -15,11 +16,16 @@ jobs:
         on: [windows-2022, windows-2025, windows-11-arm]
     name: ${{ matrix.on }}
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        if: matrix.on != 'windows-11-arm'
+        with: { python-version: '3.13' }
       - uses: actions/download-artifact@v4
-        with: { name: windows, path: new, run-id: "52861423653", github-token: "${{ github.token }}" }
+        with: { name: windows, path: new, run-id: "52876014115", github-token: "${{ github.token }}" }
       - shell: pwsh
         run: pwsh -NoProfile -File tests\upgrade\probe-session.ps1 -Setup new\RaiseSteadyGuardSetup.exe -Disposable
