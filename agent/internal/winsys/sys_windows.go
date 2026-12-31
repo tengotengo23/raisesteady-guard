@@ -30,7 +30,9 @@ var (
 
 // Sys implements agent.System on Windows.
 type Sys struct {
-	mu sync.Mutex
+	mu    sync.Mutex
+	input lastInput
+	logf  func(string, ...any)
 }
 
 // Reg implements agent.System.

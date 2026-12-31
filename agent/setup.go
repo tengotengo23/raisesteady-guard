@@ -223,6 +223,15 @@ type setupFlags struct {
 	xpiFromFile bool
 }
 
+// setupRefused: the service runs, but its settings cannot be read. It still
+// holds them, so a new setup must not take their place. A setup that waits is
+// finished here as well (agent.Install stops the service first), and a finished
+// one only names the parent page.
+func setupRefused(svcs agent.Services, paths agent.Paths) bool {
+	_, _, err := core.LoadKept[core.Config](paths.Config)
+	return err != nil && svcs.Running()
+}
+
 // runSetup asks the questions and installs (all accounts mode).
 func runSetup(sio *setupIO, f setupFlags, sys agent.System, svcs agent.Services, data *core.Data, paths agent.Paths) int {
 	l := sio.lang

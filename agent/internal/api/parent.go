@@ -403,7 +403,7 @@ func (s *Server) setupPage(w http.ResponseWriter, r *http.Request, d pageData, l
 	if sess == nil {
 		tok, sess = s.addSession(true, s.parentAccount(r), "")
 		if sess == nil {
-			http.Error(w, T(lang, "stale"), http.StatusForbidden)
+			http.Error(w, T(lang, "no_account"), http.StatusForbidden)
 			return
 		}
 		setCookie(w, sessionCookie, tok, 0)
@@ -464,7 +464,12 @@ func (s *Server) post(needAuth bool, fn postFunc) http.HandlerFunc {
 		if needAuth {
 			tok, sess = s.session(r)
 			if sess == nil {
-				s.redirect(w, r, lang, "", "")
+				// Signing out twice is no news. Everything else was meant to change something and did not.
+				if r.URL.Path == "/parent/logout" {
+					s.redirect(w, r, lang, "", "")
+				} else {
+					s.redirect(w, r, lang, "err", "signed_out")
+				}
 				return
 			}
 			if !core.ConstantTimeEqual(r.PostForm.Get("csrf"), sess.csrf) {
@@ -528,7 +533,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, lang string
 	case ok:
 		tok, session := s.addSession(false, s.parentAccount(r), cfg.Pin.Salt)
 		if session == nil {
-			http.Error(w, T(lang, "stale"), http.StatusForbidden)
+			http.Error(w, T(lang, "no_account"), http.StatusForbidden)
 			return
 		}
 		// Some browsers restore session cookies. The server still checks
@@ -1411,7 +1416,7 @@ func (s *Server) handleParent(w http.ResponseWriter, r *http.Request) {
 		case "locked":
 			n, _ := atoiRange(q.Get("wait"), 0, 60)
 			d.Msg = fmt.Sprintf(T(lang, "locked"), n)
-		case "changed", "policyReviewError", "stale", "bad_input", "not_saved", "no_accounts", "pin_mismatch", "req_gone", "passInvalid", "finishGone", "accessError", "words_kept",
+		case "changed", "policyReviewError", "stale", "signed_out", "bad_input", "not_saved", "no_accounts", "pin_mismatch", "req_gone", "passInvalid", "finishGone", "accessError", "words_kept",
 			"req_wait_pause", "req_wait_bed", "req_wait_hw", "req_wait_time",
 			"req_wait_site_pause", "req_wait_site_bed", "req_wait_site_hw", "req_wait_site_time":
 			d.Msg = T(lang, k)

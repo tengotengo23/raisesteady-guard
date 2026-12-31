@@ -222,6 +222,11 @@ func TestSharedAccess(t *testing.T) {
 		t.Fatal("restored after unlock")
 	}
 	begin()
+	user.Epoch++ // locked and unlocked again between two looks
+	if mode(tokA) != "child" {
+		t.Fatal("survived a lock")
+	}
+	begin()
 	user.Logon++
 	if mode(tokA) != "child" {
 		t.Fatal("re-login")

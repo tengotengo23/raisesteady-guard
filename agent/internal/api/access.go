@@ -16,6 +16,7 @@ type Console struct {
 	SID   string
 	ID    uint32
 	Logon int64
+	Epoch uint64 // counts locks, switches of users and sleep
 	Last  time.Time
 }
 type AccessGate struct {
@@ -100,7 +101,7 @@ func (g *AccessGate) View(c core.Config, a core.Account, now time.Time) *AccessV
 	}
 	user, ok := g.Read()
 	if !ok || c.SetupPending || g.version != c.SettingsVersion || !consoleAllowed(user, a) || user.ID != g.current.ID ||
-		user.Logon != g.current.Logon || user.SID != g.current.SID || user.Last.IsZero() || now.Before(g.last) || !now.Before(g.until) ||
+		user.Logon != g.current.Logon || user.SID != g.current.SID || user.Epoch != g.current.Epoch || user.Last.IsZero() || now.Before(g.last) || !now.Before(g.until) ||
 		user.Last.After(now.Add(3*time.Second)) || now.Sub(g.last) > 20*time.Second {
 		g.mode = ""
 		return v

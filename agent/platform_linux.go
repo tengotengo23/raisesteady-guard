@@ -56,6 +56,11 @@ func openPage(_ agent.System, wait, login bool, stderr io.Writer) int {
 	return exitOK
 }
 
+func lastInput(stderr io.Writer) int {
+	fmt.Fprintln(stderr, "This command works on Windows only.")
+	return exitUsage
+}
+
 func isAdmin() bool { return os.Geteuid() == 0 }
 
 func isService() bool { return linuxsys.IsService() }

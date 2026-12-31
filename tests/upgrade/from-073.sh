@@ -6,6 +6,8 @@
 #        malformed  there is one that Firefox cannot read
 #        backup     as pocket, but root:adm 0640 and dated 2020; after the
 #                   update an administrator puts their backup back
+#        fresh      no 0.7.3 at all: the candidate on a computer that never had
+#                   Guard, set up in a terminal while its service runs
 # A disposable machine with systemd only, as root. It installs 0.7.3, sets it
 # up, uses it, updates it with the very command the 0.7.3 updater runs, checks,
 # removes. One line for each check; exit 0 only if all passed.
@@ -30,6 +32,8 @@ token() { jq -er '.["3rdparty"].extensions.kjfgpfhdfdilbkibcegclnbnlfkokcke.agen
 state() { curl -fsS --max-time 5 -H "X-KG-Token: $(token)" "$url/v1/state"; }
 used() { state | jq -e --argjson s "$1" '.band == "9-12" and .limits.browseMin == 120 and .used.browseSec == $s'; }
 up() { soon curl -fsS --max-time 3 -o /dev/null $url/parent/state; }
+# systemd starts a service at most five times in ten seconds.
+restart() { sleep 11; systemctl restart $svc.service && up; }
 version() { "$prog" version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
 firefox_rules() { jq -e '.policies.DNSOverHTTPS.Locked == true and .policies.ExtensionSettings["guard@raisesteady.com"].installation_mode == "force_installed"' $fx; }
 facts() { stat -c '%u:%g %a %y' "$1"; sha256sum <"$1"; }
@@ -42,6 +46,13 @@ install_old() {
     rpm) if wants_signature; then dnf -y --disablerepo='*' install "$old"; else rpm -U "$old"; fi ;;
     tar) unpack "$old" "$work/old" && sh "$work/old/install.sh" ;;
   esac </dev/null
+}
+install_new() {
+  case $kind in
+    deb) DEBIAN_FRONTEND=noninteractive dpkg -i "$new" ;;
+    rpm) if wants_signature; then dnf -y --disablerepo='*' install "$new"; else rpm -U "$new"; fi ;;
+    tar) unpack "$new" "$work/new" && sh "$work/new/install.sh" ;;
+  esac </dev/null >"$work/said" 2>&1
 }
 # What install_linux.go of 0.7.3 starts, plus --wait for its exit code.
 update() {
@@ -81,15 +92,49 @@ echo "ENV $PRETTY_NAME $(uname -m) $kind old=$(sha256sum <"$old" | cut -c1-12) n
 
 folder=no; [ ! -d /etc/firefox ] || folder=yes
 case $seed in
-  absent) ;;
+  absent | fresh) ;;
   pocket | backup) printf ' { "policies" : { "DisablePocket" : true } }\n' >"$work/seeded" ;;
   malformed) printf '{bad file\n' >"$work/seeded" ;;
   *) exit 2 ;;
 esac
-if [ "$seed" != absent ]; then
+if [ "$seed" != absent ] && [ "$seed" != fresh ]; then
   install -D -m 0644 "$work/seeded" $fx
   if [ "$seed" = backup ]; then chown root:adm $fx; chmod 0640 $fx; touch -d '2020-01-02 03:04:05 UTC' $fx; fi
   cp -a $fx "$work/backup"; facts $fx >"$work/facts"
+fi
+
+all_gone() {
+  local p
+  check removed take_away
+  for p in $data $pol /etc/chromium/policies/managed/$svc.json $prog $fx.broken; do check "gone-$p" test ! -e "$p"; done
+  check gone-service no systemctl is-active $svc.service
+}
+finish() {
+  [ "$missed" = 0 ] || logs
+  rm -f $fx; rmdir /etc/firefox/policies 2>/dev/null
+  [ $folder = yes ] || rmdir /etc/firefox 2>/dev/null
+  echo "DONE $kind:$seed missed=$missed"
+  [ "$missed" = 0 ]
+}
+
+if [ "$seed" = fresh ]; then
+  setup() { KG_PIN=2468 "$prog" setup --yes --band 9-12 --pin-env KG_PIN --family-dns on; }
+  must installs install_new
+  check says-what-comes-next said "Protection starts after setup"
+  must answers up
+  check version test "$(version)" = 0.9.0
+  check waits-for-the-setup sh -c "curl -fsS --max-time 5 $url/parent/state | jq -e .setup"
+  check no-rules-before-the-setup sh -c "! ls $pol $fx 2>/dev/null"
+  must setup-in-a-terminal setup
+  must answers-after-setup soon used 0
+  identity=$(token)
+  protected set-up 0
+  check a-second-setup-is-refused no setup
+  must restarted-answers restart
+  protected restarted 0
+  all_gone
+  check no-firefox-file test ! -e $fx
+  finish; exit
 fi
 
 must 073-installs install_old
@@ -138,23 +183,18 @@ if [ "$kind" != rpm ] || ! wants_signature; then
 fi
 if [ "$seed" = backup ]; then
   cp -a "$work/backup" $fx
-  systemctl restart $svc.service; up
+  must answers-after-the-backup restart
   check backup-gets-the-rules soon firefox_rules
   check backup-ends-the-note soon page says no "$note"
 fi
-systemctl restart $svc.service; up; protected restarted 7
+must restarted-answers restart
+protected restarted 7
 
-check removed take_away
-for p in $data $pol /etc/chromium/policies/managed/$svc.json $prog $fx.broken; do check "gone-$p" test ! -e "$p"; done
-check gone-service no systemctl is-active $svc.service
+all_gone
 case $seed in
   absent) check no-firefox-file test ! -e $fx; [ $folder = yes ] || check no-firefox-folder test ! -e /etc/firefox ;;
   pocket) check setting-is-back jq -e '. == {policies: {DisablePocket: true}}' $fx ;;
   malformed) check text-is-back cmp "$work/seeded" $fx ;;
   backup) facts $fx >"$work/after"; check exactly-the-backup diff "$work/facts" "$work/after" ;;
 esac
-[ "$missed" = 0 ] || logs
-rm -f $fx; rmdir /etc/firefox/policies 2>/dev/null
-[ $folder = yes ] || rmdir /etc/firefox 2>/dev/null
-echo "DONE $kind:$seed missed=$missed"
-[ "$missed" = 0 ]
+finish

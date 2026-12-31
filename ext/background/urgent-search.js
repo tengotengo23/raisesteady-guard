@@ -268,12 +268,15 @@ export function readUrgent(q) {
   }
 }
 
+/** A text in one spelling, and the languages it may be in. */
+function prepare(q) {
+  const s = tidy(q), scripts = [CYRILLIC.test(s) && 'ru', GEORGIAN.test(s) && 'ka', LATIN.test(s) && 'en'].filter(Boolean);
+  return {scripts, s: scripts.length ? s.split(' ').map((w) => repair(CYRILLIC.test(w) ? ru : GEORGIAN.test(w) ? ka : en, w)).join(' ') : ''};
+}
+
 function classify(q) {
-  let s = tidy(q);
+  const {s, scripts} = prepare(q);
   if (!s) return {urgent: false, signs: []};
-  const scripts = [CYRILLIC.test(s) && 'ru', GEORGIAN.test(s) && 'ka', LATIN.test(s) && 'en'].filter(Boolean);
-  if (!scripts.length) return {urgent: false, signs: []};
-  s = s.split(' ').map((w) => repair(CYRILLIC.test(w) ? ru : GEORGIAN.test(w) ? ka : en, w)).join(' ');
   const views = [look(joined(s, scripts), scripts.map((n) => rules(n)))];
   if (LATIN.test(s)) for (const n of ['ru', 'ka']) {
     const l = rules(n, true), text = ` ${FOLD[n].text(s)} `;
@@ -288,6 +291,19 @@ function joined(s, scripts) {
   let t = ` ${s} `;
   for (const n of scripts) for (const [re, to] of {en, ru, ka}[n].join) t = t.replace(re, to);
   return t.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * True when the whole search is one ordinary phrase that borrows the word for hitting: "папа бьет меня в шахматы" (wins at
+ * chess), "პატივს მცემს" (respects me). With any other word beside it a search counts as if this did not exist.
+ */
+export function isOrdinaryPhrase(q) {
+  try {
+    const {s, scripts} = prepare(q), l = scripts.length === 1 && rules(scripts[0]);
+    return !!l && l.has('ordinary', ` ${l.swap(joined(s, scripts))} `);
+  } finally {
+    seen = ['', new Set()];
+  }
 }
 
 /** True when a search describes danger now: show the emergency guidance at once. */

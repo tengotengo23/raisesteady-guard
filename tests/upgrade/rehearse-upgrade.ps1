@@ -73,6 +73,16 @@ function TryPin([string]$Value) {
   } catch { return $false }
 }
 
+# The parent page, asked by a program on this screen, as a browser does it.
+function ParentPage([string]$Stage) {
+  $page = $url -replace '/v1$', ''
+  $jar = Join-Path ([IO.Path]::GetTempPath()) "kg-$Stage.txt"
+  $code = curl.exe -s -m 20 -o NUL -w '%{http_code}' -c $jar -H "Origin: $page" -d "lang=en&pin=$pin" "$page/parent/login"
+  $html = curl.exe -s -m 20 -b $jar "$page/parent?lang=en" | Out-String
+  Remove-Item -LiteralPath $jar -ErrorAction SilentlyContinue
+  Check "$Stage-parent-page-opens" ($code -eq '303' -and $html -match 'action="/parent/logout"') $code
+}
+
 # Everything below the policy roots that is not Guard's: name, type and data.
 # Other people's settings must be the same before Guard, with it and after it.
 $roots = 'HKLM:\SOFTWARE\Policies\Google\Chrome', 'HKLM:\SOFTWARE\Policies\Microsoft\Edge', 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
@@ -140,6 +150,7 @@ try {
   $body = '{"browser":"edge","browseSec":7}'
   $null = Invoke-RestMethod "$url/usage" -Headers @{ 'X-KG-Token' = $token } -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 10
   Protected '073' $token 7
+  ParentPage '073'
   Others '073'
   $oldProgram = Hash $program
   Write-Host "PROGRAM 0.7.3 $oldProgram"
@@ -159,6 +170,7 @@ try {
   Check 'updated-no-half-files' ($left.Count -eq 0) ($left -join ' ')
   Check 'updated-wrong-pin-refused' (-not (TryPin '9753'))
   Check 'updated-pin-works' (TryPin $pin)
+  ParentPage 'updated'
 
   # --- the same update again, then a restart of the service
   Run 'update-again' $New '/S /UPDATE' 0
@@ -166,6 +178,7 @@ try {
   Check 'again-same-program' ((Hash $program) -eq $newProgram)
   Restart-Service $service
   Protected 'restarted' $token 7
+  ParentPage 'restarted'
   Others 'restarted'
 
   # --- removal. _?= keeps the remover in place, so its exit code is the real one.

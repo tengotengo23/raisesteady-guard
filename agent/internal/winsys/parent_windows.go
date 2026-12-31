@@ -28,9 +28,13 @@ func parentProcess(remote string, port int) uint32 {
 	return 0
 }
 
-// ParentAccount ties the browser's process token to the unlocked local
-// console and its logon instance. Re-read the row with the process handle
-// open to reject an expired connection or an intervening PID change.
+// ParentAccount ties a sign-in to the Windows session of the browser that asks:
+// its account, its logon and the time since the last lock or switch of users.
+// The session must be in use and unlocked, at the computer's own screen or over
+// remote desktop. Some antivirus programs and filters fetch the pages for the
+// browsers, as a Windows service; then it is the only session in use. The
+// connection is looked up again at the end, with the process still open, so that
+// neither can have changed in between.
 func (s *Sys) ParentAccount(remote string, port int) string {
 	epoch := parentEpoch.Load()
 	pid := parentProcess(remote, port)
@@ -55,9 +59,17 @@ func (s *Sys) ParentAccount(remote string, port int) string {
 	if err != nil {
 		return ""
 	}
-	console, ok := s.ActiveConsole()
-	if !ok || console.ID != id || owner.User.Sid.String() != console.SID || parentProcess(remote, port) != pid || parentEpoch.Load() != epoch {
+	sid := owner.User.Sid.String()
+	var who person
+	var ok bool
+	if id == 0 && ownService(sid) {
+		id, who, ok = onlySession()
+	} else {
+		who, ok = inUse(id)
+		ok = ok && who.sid == sid
+	}
+	if !ok || who.lock == sessionLocked || parentProcess(remote, port) != pid || parentEpoch.Load() != epoch {
 		return ""
 	}
-	return fmt.Sprintf("%s/%d/%d/%d", console.SID, id, console.Logon, epoch)
+	return fmt.Sprintf("%s/%d/%d/%d", who.sid, id, who.logon, epoch)
 }

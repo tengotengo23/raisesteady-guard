@@ -47,7 +47,20 @@ test('removal probes before asking and distinguishes a broken installation from 
 });
 test('service-owned state is never opened concurrently by manual commands',()=>{
  const main=read('agent/main.go');
- for(const name of ['setup','apply-once','status'])assert.ok(main.split('case "'+name+'":')[1].split('case "')[0].includes('svcs.Running()'));
+ const command=(name)=>main.split('case "'+name+'":')[1].split('case "')[0];
+ for(const name of ['apply-once','status'])assert.ok(command(name).includes('svcs.Running()'));
+ // The parent page sends an administrator it cannot verify to "setup", so a setup that waits is finished here while the
+ // service runs. The rule holds in another way: the command only reads until the service has stopped. It is still refused when
+ // the running service holds settings that cannot be read. agent/setup_running_test.go runs all of this.
+ const setup=command('setup'),refusal=setup.indexOf('if setupRefused(svcs, paths) {');
+ assert.ok(refusal>0 && refusal<setup.indexOf('runSetup(') && setup.slice(refusal,refusal+200).includes('return exitError'));
+ const source=read('agent/setup.go'),refused=source.split('func setupRefused(')[1].split('\n}')[0];
+ assert.ok(refused.includes('core.LoadKept[core.Config](paths.Config)') && refused.includes('return err != nil && svcs.Running()'));
+ const finished=source.split('func runSetup(')[1].split('agent.Install(')[0];
+ assert.match(finished,/err == nil && !cfg\.SetupPending \{[\s\S]*?return exitOK/);
+ for(const write of ['SaveKept','SaveJSON','WriteFile','os.Remove'])assert.ok(!finished.includes(write),write);
+ const install=read('agent/internal/agent/lifecycle.go').split('func Install(')[1].split('\n}\n')[0],stop=install.indexOf('if haveOld || svc.Running() {');
+ assert.ok(stop>0 && install.indexOf('svc.Stop()',stop)<install.indexOf('core.SaveKept(') && !/SaveKept|SaveJSON|WriteFile|os\.Remove/.test(install.slice(0,stop)));
 });
 test('a leftover link cannot block every later update, and a manual install still refuses it',()=>{
   const old='"$INSTDIR\\raisesteady-guard-agent.old.exe"';

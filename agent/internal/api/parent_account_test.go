@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -78,4 +79,53 @@ func TestParentCookieRotationAndReset(t *testing.T) {
 	a.r = newRig(t)
 	a.r.cfg.Pin = r.cfg.Pin
 	denied(a)
+}
+
+// The right PIN from a connection that Guard cannot place is refused in words that say so, in the
+// language of the form. "This form is out of date" sent parents round in circles.
+func TestParentUnknownAccountSaysSo(t *testing.T) {
+	r := newRig(t)
+	r.s.ParentAccount = func(string, int) string { return "" }
+	b := &browser{r: r, t: t, cookies: map[string]*http.Cookie{}}
+	for _, lang := range Langs {
+		w := b.send("POST", "/parent/login", url.Values{"pin": {"2468"}, "lang": {lang.Code}}, base)
+		if body := strings.TrimSpace(w.Body.String()); w.Code != http.StatusForbidden || body != T(lang.Code, "no_account") || body == T(lang.Code, "stale") {
+			t.Errorf("%s: %d %q", lang.Code, w.Code, body)
+		}
+	}
+	if b.cookies[sessionCookie] != nil {
+		t.Fatal("signed in without a known account")
+	}
+	// A wrong PIN still says that the PIN is wrong.
+	if loc := b.login("1357").Header().Get("Location"); !strings.Contains(loc, "err=wrong_pin") {
+		t.Fatal(loc)
+	}
+}
+
+// A form that was open while the sign-in ended must not look as if it had been saved.
+func TestParentSignedOutInTheMeantime(t *testing.T) {
+	r := newRig(t)
+	b := &browser{r: r, t: t, cookies: map[string]*http.Cookie{}}
+	b.login("2468")
+	csrf := b.csrf()
+	r.now = r.now.Add(10 * time.Minute) // the sign-in has ended
+	for _, path := range []string{"save", "pause", "news", "accounts", "pin", "request", "apps", "tutor", "access", "recheck", "words", "policy", "lesson", "defaults"} {
+		w := b.send("POST", "/parent/"+path, url.Values{"csrf": {csrf}, "lang": {"en"}, "news": {"on"}}, base)
+		loc := w.Header().Get("Location")
+		if w.Code != http.StatusSeeOther || !strings.Contains(loc, "err=signed_out") || r.saves != 0 {
+			t.Fatalf("%s: %d %q saves=%d", path, w.Code, loc, r.saves)
+		}
+		if page := b.send("GET", loc, nil, "").Body.String(); !strings.Contains(page, T("en", "signed_out")) || !strings.Contains(page, `action="/parent/login"`) {
+			t.Fatalf("%s: the sign-in page does not say it", path)
+		}
+	}
+	// Signing out once more is no news.
+	if loc := b.send("POST", "/parent/logout", url.Values{"csrf": {csrf}, "lang": {"en"}}, base).Header().Get("Location"); strings.Contains(loc, "err=") {
+		t.Fatal(loc)
+	}
+	// A forged or old form of a live sign-in keeps its own answer.
+	b.login("2468")
+	if loc := b.send("POST", "/parent/news", url.Values{"csrf": {"wrong"}}, base).Header().Get("Location"); !strings.Contains(loc, "err=stale") || r.saves != 0 {
+		t.Fatal(loc)
+	}
 }

@@ -36,3 +36,42 @@ func loopbackClientPID(table []byte, remote string, port int) uint32 {
 	}
 	return pid
 }
+
+// person is who is signed in to a session in use, at the computer's own screen
+// or over remote desktop.
+type person struct {
+	sid   string
+	logon int64
+	lock  uint32
+}
+
+// Windows can also answer that it does not know (0xffffffff).
+const (
+	sessionLocked   = 0
+	sessionUnlocked = 1
+)
+
+// ownService reports whether an account is one of Windows' own for services.
+// Some antivirus programs and filters pass the browsers' pages on that way.
+func ownService(sid string) bool {
+	return sid == "S-1-5-18" || sid == "S-1-5-19" || sid == "S-1-5-20"
+}
+
+// theOne picks the only session with a person in it. With two, nobody can say
+// whose browser a service speaks for.
+func theOne(ids []uint32, read func(uint32) (person, bool)) (uint32, person, bool) {
+	var id uint32
+	var who person
+	found := false
+	for _, i := range ids {
+		p, ok := read(i)
+		if !ok {
+			continue
+		}
+		if found {
+			return 0, person{}, false
+		}
+		id, who, found = i, p, true
+	}
+	return id, who, found
+}

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"raisesteady-guard/agent/internal/agent"
@@ -25,6 +26,11 @@ func platform(*core.Data) (agent.System, agent.Services) { return nil, nil }
 func openForDesktopUsers(agent.System, string) int { return 0 }
 
 func openPage(agent.System, bool, bool, io.Writer) int { return exitError }
+
+func lastInput(stderr io.Writer) int {
+	fmt.Fprintln(stderr, "This command works on Windows only.")
+	return exitUsage
+}
 
 func isAdmin() bool { return false }
 

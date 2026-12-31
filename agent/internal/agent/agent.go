@@ -153,7 +153,11 @@ func Load(sys System, data *core.Data, p Paths, now func() time.Time) (*Agent, e
 		a.Guard.Classify = c.Classify // Linux
 		a.Guard.Linux = true
 	}
-	if win, ok := sys.(interface{ ActiveConsole() (api.Console, bool) }); ok {
+	if win, ok := sys.(interface {
+		ActiveConsole() (api.Console, bool)
+		LogTo(func(string, ...any))
+	}); ok {
+		win.LogTo(a.logf)
 		a.Access = &api.AccessGate{Read: win.ActiveConsole}
 	}
 	a.Guard.Apps = data.Apps.Apps

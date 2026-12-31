@@ -64,6 +64,8 @@ const usage = `raisesteady-guard: the Windows and Linux service of ` + core.AppN
   reset-pin [--pin-env NAME]
                                   Linux: a new parent PIN when the old one is forgotten (administrators);
                                   accounts and settings stay
+  last-input                      Windows: when the keyboard or mouse was last used in this session, as the
+                                  exit code (the service asks this while Together or Parent is on)
   version
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 wrong PIN, 4 PIN locked, 5 needs an administrator.
@@ -192,6 +194,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version":
 		fmt.Fprintln(stdout, core.AppName, version)
 		return exitOK
+	case "last-input":
+		return lastInput(stderr)
 	}
 	if !supported() {
 		fmt.Fprintln(stderr, "This command works on Windows and Linux only.")
@@ -275,7 +279,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if !needAdmin() {
 			return exitNotAdmin
 		}
-		if svcs.Running() {
+		if setupRefused(svcs, paths) {
 			fmt.Fprintln(stderr, "Use the parent page while the Guard service is running.")
 			return exitError
 		}

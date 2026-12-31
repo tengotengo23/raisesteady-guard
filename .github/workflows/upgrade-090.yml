@@ -104,7 +104,7 @@ jobs:
               rpm) old=(old/*.$rpmcpu.rpm); new=(new/*.$rpmcpu.rpm) ;;
               tar) old=(old/*-${{ matrix.cpu }}.tar.gz); new=(new/*-${{ matrix.cpu }}.tar.gz) ;;
             esac
-            for case in absent pocket malformed backup; do
+            for case in absent pocket malformed backup fresh; do
               run bash tests/upgrade/from-073.sh $kind $case "${old[0]}" "${new[0]}" || failed=1
             done
           done
@@ -157,3 +157,24 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "${{ matrix.on }}", path: out }
+
+  # A parent at the computer, with real browsers, and everybody who must not get in.
+  sign-in:
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-2022, windows-2025, windows-11-arm]
+    name: sign-in ${{ matrix.on }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v4
+        with: { name: windows, path: new }
+      - name: Sign in on the parent page of the installed Guard
+        shell: pwsh
+        run: pwsh -NoProfile -File tests\upgrade\sign-in.ps1 -Setup new\RaiseSteadyGuardSetup.exe -Disposable
