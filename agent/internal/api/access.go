@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"raisesteady-guard/agent/internal/core"
 	"raisesteady-guard/agent/internal/store"
@@ -19,6 +20,13 @@ type Console struct {
 	Epoch uint64 // counts locks, switches of users and sleep
 	Last  time.Time
 }
+
+// Account names this sign-in to Windows: the person, the session, when it began
+// and how often it was left since. ParentAccount names a browser's the same way.
+func (c Console) Account() string {
+	return fmt.Sprintf("%s/%d/%d/%d", c.SID, c.ID, c.Logon, c.Epoch)
+}
+
 type AccessGate struct {
 	Read    func() (Console, bool)
 	ReadNow func() (Console, bool) // never an answer from a moment ago; nil: Read gives none
@@ -57,13 +65,12 @@ func (g *AccessGate) fresh() (Console, bool) {
 	}
 	return g.Read()
 }
-func (g *AccessGate) change(c core.Config, i int, mode string, now time.Time) bool {
-	return g.grant(c, i, mode, now, "", nil)
-}
 
+// A mode other than Child starts only for the browser that asks: from is its
+// Account. Over remote desktop it would open the computer for whoever sits there.
 // Consume a request only after the console and schedule checks succeed.
 // Keep a supervised video inside this grant so no pass survives a handoff.
-func (g *AccessGate) grant(c core.Config, i int, mode string, now time.Time, video string, consume func() bool) bool {
+func (g *AccessGate) grant(c core.Config, i int, mode string, now time.Time, from, video string, consume func() bool) bool {
 	if g == nil || g.Read == nil || c.SetupPending {
 		return false
 	}
@@ -80,7 +87,7 @@ func (g *AccessGate) grant(c core.Config, i int, mode string, now time.Time, vid
 		return false
 	}
 	active, ok := g.fresh()
-	if !ok || !consoleAllowed(active, a) || active.Last.IsZero() || active.Last.After(now.Add(3*time.Second)) || now.Sub(active.Last) >= time.Duration(idleMinutes(a))*time.Minute {
+	if !ok || from != active.Account() || !consoleAllowed(active, a) || active.Last.IsZero() || active.Last.After(now.Add(3*time.Second)) || now.Sub(active.Last) >= time.Duration(idleMinutes(a))*time.Minute {
 		return false
 	}
 	if mode == "together" {
@@ -187,7 +194,7 @@ func (s *Server) handoff(w http.ResponseWriter, r *http.Request, lang string, ss
 	s.sessMu.Lock()
 	defer s.sessMu.Unlock()
 	now := s.now()
-	if ss == nil || s.sessions[token] != ss || !ss.window.valid(now, ss.exp) || !s.Access.grant(c, i, mode, now, video, consume) {
+	if ss == nil || s.sessions[token] != ss || !ss.window.valid(now, ss.exp) || !s.Access.grant(c, i, mode, now, ss.account, video, consume) {
 		s.redirect(w, r, lang, "err", "accessError")
 		return
 	}
@@ -199,7 +206,7 @@ func (s *Server) handoff(w http.ResponseWriter, r *http.Request, lang string, ss
 }
 func (s *Server) handleChild(w http.ResponseWriter, r *http.Request, c core.Config, i int) {
 	s.sessMu.Lock()
-	s.Access.change(c, i, "child", s.now())
+	s.Access.grant(c, i, "child", s.now(), "", "", nil)
 	clear(s.sessions)
 	s.sessMu.Unlock()
 	writeJSON(w, 200, s.state(c, i))

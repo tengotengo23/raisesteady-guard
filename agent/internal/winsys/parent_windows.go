@@ -1,11 +1,12 @@
 package winsys
 
 import (
-	"fmt"
 	"sync/atomic"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"raisesteady-guard/agent/internal/api"
 )
 
 var getParentTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
@@ -71,5 +72,5 @@ func (s *Sys) ParentAccount(remote string, port int) string {
 	if !ok || who.lock == sessionLocked || parentProcess(remote, port) != pid || parentEpoch.Load() != epoch {
 		return ""
 	}
-	return fmt.Sprintf("%s/%d/%d/%d", who.sid, id, who.logon, epoch)
+	return api.Console{SID: who.sid, ID: id, Logon: who.logon, Epoch: epoch}.Account()
 }

@@ -7,7 +7,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"raisesteady-guard/agent/internal/core"
 )
+
+// change asks for a mode in the console's own session.
+func (g *AccessGate) change(c core.Config, i int, mode string, now time.Time) bool {
+	user, _ := g.Read()
+	return g.grant(c, i, mode, now, user.Account(), "", nil)
+}
 
 func TestParentPrivacyAndHandoff(t *testing.T) {
 	r := newRig(t)
@@ -308,5 +316,54 @@ func TestAccessAsksAgain(t *testing.T) {
 	r.s.Access.ReadNow = func() (Console, bool) { return Console{}, false }
 	if r.s.Access.change(r.cfg, 0, "together", r.now) {
 		t.Fatal("started without an answer")
+	}
+}
+
+// Someone else can sit at the computer while a parent is signed in over remote desktop, or while the
+// parent's own session waits in the background. Their choice must not open the computer for that person.
+func TestModesStartOnlyAtTheComputer(t *testing.T) {
+	r := newRig(t)
+	atDesk := Console{ID: 2, SID: kidA, Logon: 900, Epoch: 4, Last: r.now}
+	r.s.Access = &AccessGate{Read: func() (Console, bool) { return atDesk, true }}
+	from := atDesk
+	r.s.ParentAccount = func(string, int) string { return from.Account() }
+	mode := func() string { return r.s.state(r.cfg, 0).Access.Mode }
+	b := &browser{r: r, t: t, cookies: map[string]*http.Cookie{}}
+	choose := func(m string) string {
+		t.Helper()
+		return b.send("POST", "/parent/access", url.Values{"csrf": {b.csrf()}, "a": {"0"}, "mode": {m}, "idle": {"10"}}, base).Header().Get("Location")
+	}
+	if r.do(req{method: "POST", path: "/v1/request", token: tokA, body: `{"kind":"video","videoId":"A0bc-def_G1"}`}).Code != 200 {
+		t.Fatal("request")
+	}
+	request := r.s.Store.Requests(kidA)[0]
+	for name, away := range map[string]Console{
+		"a parent's account over remote desktop": {ID: 3, SID: "S-1-5-21-1-2-3-1000", Logon: 950, Epoch: 4},
+		"the same account over remote desktop":   {ID: 3, SID: kidA, Logon: 950, Epoch: 4},
+		"an earlier sign-in":                     {ID: 2, SID: kidA, Logon: 800, Epoch: 4},
+		"before the last lock":                   {ID: 2, SID: kidA, Logon: 900, Epoch: 3},
+	} {
+		from = away
+		b.login("2468")
+		for _, m := range []string{"parent", "together"} {
+			if loc := choose(m); !strings.Contains(loc, "err=accessError") || mode() != "child" {
+				t.Fatalf("%s started %s: %s, %s", name, m, loc, mode())
+			}
+		}
+		b.send("POST", "/parent/request", url.Values{"csrf": {b.csrf()}, "a": {"0"}, "answer": {"supervise"}, "id": {request.ID}}, base)
+		if len(r.s.Store.Requests(kidA)) != 1 || mode() != "child" {
+			t.Fatalf("%s started Watch together", name)
+		}
+	}
+	// At the computer both work, and the way back to Child stays open from anywhere.
+	from = atDesk
+	b.login("2468")
+	if loc := choose("parent"); !strings.Contains(loc, "ok=access_parent") || mode() != "parent" {
+		t.Fatal("at the computer:", loc, mode())
+	}
+	from = Console{ID: 3, SID: kidA, Logon: 950, Epoch: 4}
+	b.login("2468")
+	if loc := choose("child"); !strings.Contains(loc, "ok=access_child") || mode() != "child" {
+		t.Fatal("back to Child from elsewhere:", loc, mode())
 	}
 }

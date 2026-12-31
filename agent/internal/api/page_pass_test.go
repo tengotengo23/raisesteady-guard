@@ -682,6 +682,7 @@ func TestPageOpenNotInParentMode(t *testing.T) {
 	}
 	user := Console{ID: 1, SID: kidA, Logon: 5, Last: r.now}
 	r.s.Access = &AccessGate{Read: func() (Console, bool) { return user, true }}
+	k.b.login("2468")
 	k.b.send("POST", "/parent/access", url.Values{"csrf": {k.b.csrf()}, "a": {"0"}, "mode": {"parent"}, "idle": {"10"}}, base)
 	if r.s.state(r.cfg, 0).Access.Mode != "parent" {
 		t.Fatal("parent mode did not start")

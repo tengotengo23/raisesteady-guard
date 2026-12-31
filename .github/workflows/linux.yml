@@ -141,7 +141,9 @@ jobs:
           echo "$out" | grep -qF "RaiseSteady Guard is installed. Protection starts after setup. Open RaiseSteady Guard in the app menu to finish."
           # Since 0.9.0 the program itself is in /usr/bin (SELinux gives it the right label there); the
           # path of 0.7.3, which its service and its shortcut used, is a link to it.
-          test -f /usr/bin/raisesteady-guard && test ! -L /usr/bin/raisesteady-guard && test -x /usr/bin/raisesteady-guard
+          test -f /usr/bin/raisesteady-guard
+          test ! -L /usr/bin/raisesteady-guard
+          test -x /usr/bin/raisesteady-guard
           [ "$(readlink -f /usr/lib/raisesteady-guard/raisesteady-guard)" = /usr/bin/raisesteady-guard ]
           raisesteady-guard version
           systemctl is-enabled raisesteady-guard.service
@@ -159,7 +161,6 @@ jobs:
       # Since 0.9.0 nothing changes on the computer before the parent has agreed and has chosen an
       # age and a PIN. What the browsers' rules contain is checked right after the setup.
       - name: Before the setup the browsers are untouched, no limit runs, and only the installing account gets the form
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           for i in $(seq 1 30); do curl -s -o /dev/null "$KG_URL/parent/state" && break; sleep 1; done
           curl -s "$KG_URL/parent/state" | jq -e '.app == "RaiseSteady Guard" and .setup == true'
@@ -190,7 +191,6 @@ jobs:
 
       # No desktop on a runner: xdg-open is a stand-in that writes down the address it was given.
       - name: The shortcut opens the parent page; the sign-in entry only for a parent, and it keeps the shortcut visible
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           mkdir -p /tmp/stub && chmod 1777 /tmp/stub
           printf '#!/bin/sh\necho "$1" >> "/tmp/stub/opened-$(id -un)"\n' > /tmp/stub/xdg-open && chmod 755 /tmp/stub/xdg-open
@@ -215,7 +215,6 @@ jobs:
           echo "shortcut and sign-in entry ok"
 
       - name: First-run setup on the parent page (terms, age, PIN, family filter), no terminal
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           jar=/tmp/kg-jar.txt
           csrf() { curl -s -b "$jar" -c "$jar" "$KG_URL/parent" | grep -o 'name="csrf" value="[0-9a-f]*"' | head -1 | sed 's/.*value="//; s/"$//'; }
@@ -231,7 +230,7 @@ jobs:
           # The parent finishes: 9 to 12, PIN 1234, family filter on.
           r="$(send -d agree=yes -d band=9-12 -d pinNew=1234 -d pinAgain=1234 -d dns=on)"; echo "$r"; echo "$r" | grep -q "^303 .*ok=setup_done"
           curl -s "$KG_URL/parent/state" | jq -e '.setup == false' >/dev/null
-          curl -s -b "$jar" "$KG_URL/parent?ok=setup_done&sec=setup" | grep -q "The setup is finished and the limits apply now."
+          curl -s -b "$jar" "$KG_URL/parent?ok=setup_done&sec=setup" | grep -qF "Setup saved. Close and reopen each browser, then check its protection below."
           # Anyone else now gets the PIN form, and the setup cannot be sent again.
           page="$(curl -s "$KG_URL/parent")"
           echo "$page" | grep -q 'action="/parent/login"'
@@ -264,7 +263,6 @@ jobs:
 
       # Exactly these rules, in every browser, from the stores (before 0.9.0 they came with the package).
       - name: With the setup every browser gets its rules, the published ids and the same token
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           [ "$(jq -r '.chromium.chromeStoreId' shared/ext-ids.json)" = "$STORE_ID" ]
           for f in "$CHROME_POL" /etc/chromium/policies/managed/raisesteady-guard.json /etc/chromium-browser/policies/managed/raisesteady-guard.json /etc/opt/edge/policies/managed/raisesteady-guard.json /etc/brave/policies/managed/raisesteady-guard.json "$YANDEX_POL"; do
@@ -285,7 +283,6 @@ jobs:
           echo "rules ok"
 
       - name: Service runs, starts at boot and restarts after a crash
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           systemctl is-active raisesteady-guard.service
           systemctl is-enabled raisesteady-guard.service
@@ -300,7 +297,6 @@ jobs:
           echo "restarted: $pid -> $n"
 
       - name: Policy files for Chrome, Chromium, Edge, Brave, Yandex Browser and Firefox, with the managed config
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           cid="$STORE_ID"
           fid="$(jq -r '.firefox.id' shared/ext-ids.json)"
@@ -327,7 +323,6 @@ jobs:
       # P2-159: the package ships the Mozilla-signed add-on. Since P2-194 it is for a PC without
       # internet only (chosen with --firefox-xpi); the policy names the store.
       - name: The signed Firefox add-on is in the package, and the Firefox policy names the store
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           # Verification branch only: 0.9.0 is not signed yet, so the signed 0.7.3 file stands in.
           test -e /usr/lib/raisesteady-guard/raisesteady-guard.xpi || { echo "::warning::NOT TESTED HERE: the signed add-on 0.9.0; the signed 0.7.3 file stands in"; sudo install -m 0644 signed/raisesteady-guard-firefox.xpi /usr/lib/raisesteady-guard/raisesteady-guard.xpi; }
@@ -337,7 +332,6 @@ jobs:
           jq -e --arg id "$fid" --arg u "$AMO_XPI" '.policies.ExtensionSettings[$id].install_url == $u' "$FF_POL"
 
       - name: Localhost API answers the token and refuses web origins
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           cid="$STORE_ID"
           tok="$(sudo jq -r --arg c "$cid" '.["3rdparty"].extensions[$c].agentToken' "$CHROME_POL")"
@@ -367,7 +361,6 @@ jobs:
       # On Linux the policies are for the whole computer, so the runner's own account reads them
       # (Chrome started through sudo as another account crashed on the runner, run 41660889491).
       - name: The guard closes other browsers, copies and a browser that hides our files
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           sudo -u kgkid mkdir -p /tmp/kg/tor-browser/Browser
           for n in opera vivaldi-bin firefox notabrowser; do sudo -u kgkid cp /bin/sleep /tmp/kg/$n; done
@@ -394,7 +387,6 @@ jobs:
           sudo journalctl -u raisesteady-guard.service --no-pager | tail -20
 
       - name: An upgrade keeps the settings and does not bring the setup back
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           before="$(sudo sha256sum /var/lib/raisesteady-guard/config.json)"
           out="$(sudo apt-get install -y --reinstall ./dist/raisesteady-guard_*_amd64.deb 2>&1 < /dev/null)"; echo "$out"
@@ -407,7 +399,6 @@ jobs:
           jq -e --arg c "$STORE_ID" '.["3rdparty"].extensions[$c].ageBand == "9-12"' "$CHROME_POL" >/dev/null
 
       - name: Removal leaves nothing
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           sudo apt-get remove -y raisesteady-guard
           if systemctl list-unit-files raisesteady-guard.service | grep -q raisesteady; then echo "unit left"; exit 1; fi
@@ -424,7 +415,6 @@ jobs:
       # Nothing needs the terminal any more; it stays for people who prefer it. A second, new
       # install: the setup waits, and the terminal finishes it.
       - name: The terminal setup still works (terms, age, a mistyped PIN, family filter, add-on from the file)
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           sudo apt-get install -y ./dist/raisesteady-guard_*_amd64.deb < /dev/null
           for i in $(seq 1 30); do curl -s -o /dev/null "$KG_URL/parent/state" && break; sleep 1; done
@@ -461,7 +451,6 @@ jobs:
           diff /tmp/etc-before.txt /tmp/etc-after.txt
 
       - name: The .tar.gz with install.sh (no question), then setup for 13 to 15 in one line
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         id: tarball
         run: |
           mkdir /tmp/tgz && tar -xzf dist/raisesteady-guard-*-linux-amd64.tar.gz -C /tmp/tgz
@@ -483,7 +472,6 @@ jobs:
       # From here each browser reports by itself: when one browser's step fails, the
       # steps after it still run (the job fails all the same).
       - name: Chrome and Firefox apply the policies and install the extension from their stores
-        if: ${{ !cancelled() }} # temporary: one run shows every outdated expectation
         run: |
           mask() { sed -E 's/[0-9a-f]{64}/<token>/g'; }
           check() { # name, text file, wanted words...
@@ -829,7 +817,9 @@ jobs:
           # The status command answers while the service is stopped, and leaves a running one alone.
           if x raisesteady-guard status; then echo "status answered beside the running service"; exit 1; fi
           x systemctl stop raisesteady-guard.service
-          x sh -c 'raisesteady-guard status > /tmp/status.json' && x jq -e '.installed == true' /tmp/status.json && x jq '.browsers' /tmp/status.json
+          x sh -c 'raisesteady-guard status > /tmp/status.json'
+          x jq -e '.installed == true' /tmp/status.json
+          x jq '.browsers' /tmp/status.json
           x systemctl start raisesteady-guard.service
 
       - name: Removal with dnf leaves nothing

@@ -112,6 +112,7 @@ func TestRightNowModeTimeBoundaryAndOneAction(t *testing.T) {
 	}
 	user := Console{ID: 1, SID: kidA, Logon: 5, Last: r.now}
 	r.s.Access = &AccessGate{Read: func() (Console, bool) { return user, true }}
+	b.login("2468")
 	card := nowCard(t, b.send("GET", "/parent?a=0&lang=en", nil, "").Body.String())
 	if strings.Contains(card, "Here Guard always stays in Child mode") {
 		t.Fatal("Windows card claims adult modes are missing")

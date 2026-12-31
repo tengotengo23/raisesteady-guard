@@ -55,8 +55,15 @@ func newRig(t *testing.T) *rig {
 	now := func() time.Time { return r.now }
 	st, _ := store.Open("", now)
 	r.s = &Server{
-		ParentAccount: func(string, int) string { return "fixture-parent" },
-		Port:          47615, Bands: &d.Bands, Store: st, Lock: &core.Lockout{Now: now}, Now: now,
+		// The browser runs at the computer itself, as the person who is signed in there.
+		ParentAccount: func(string, int) string {
+			if r.s.Access == nil {
+				return "fixture-parent"
+			}
+			user, _ := r.s.Access.Read()
+			return user.Account()
+		},
+		Port: 47615, Bands: &d.Bands, Store: st, Lock: &core.Lockout{Now: now}, Now: now,
 		Apps:   d.Apps.Apps,
 		Config: func() core.Config { r.mu.Lock(); defer r.mu.Unlock(); return r.cfg.Clone() },
 		Save: func(c core.Config) error {

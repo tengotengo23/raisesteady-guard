@@ -124,9 +124,9 @@ func TestRequestStateForTheBlockPage(t *testing.T) {
 	}
 
 	// Parent mode: the child's pages are not in use, so there is nothing to show.
-	b.login("2468")
 	user := Console{ID: 1, SID: kidA, Logon: 5, Last: r.now}
 	r.s.Access = &AccessGate{Read: func() (Console, bool) { return user, true }}
+	b.login("2468")
 	b.send("POST", "/parent/access", url.Values{"csrf": {b.csrf()}, "a": {"0"}, "mode": {"parent"}, "idle": {"10"}}, base)
 	if r.s.state(r.cfg, 0).Access.Mode != "parent" {
 		t.Fatal("parent mode did not start")
