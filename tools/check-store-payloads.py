@@ -1,8 +1,9 @@
-"""Release gate. Compare the installed store builds with both fresh ZIPs."""
+"""Release gate. Compare the installed store builds with both fresh ZIPs, in dist or in the given folder."""
 import io
 import json
 from pathlib import Path
 import subprocess
+import sys
 import urllib.parse
 import zipfile
 
@@ -10,6 +11,7 @@ root = Path(__file__).resolve().parents[1]
 ids = json.loads((root / 'shared/ext-ids.json').read_text())
 version = json.loads((root / 'ext/manifest.json').read_text())['version']
 chrome = 'https://clients2.google.com/service/update2/crx'
+fresh = Path(sys.argv[1]) if len(sys.argv) > 1 else root / 'dist'
 
 
 def get(url):
@@ -26,7 +28,7 @@ def contents(data):
 
 
 def compare(browser, raw):
-    expected = contents((root / 'dist' / f'raisesteady-guard-{version}-{browser}.zip').read_bytes())
+    expected = contents((fresh / f'raisesteady-guard-{version}-{browser}.zip').read_bytes())
     received = contents(raw)
     metadata = 'META-INF/' if browser == 'firefox' else '_metadata/'
     extras = received.keys() - expected.keys()

@@ -14,7 +14,7 @@ Stay involved when your child goes online. Guard can miss harmful material, bloc
 
 Use a standard account for your child. An administrator can remove Guard. Linux browser policies can affect every account, including yours. On Windows, check whether you selected one account or everyone on the PC.
 
-**Shared Windows computers in the 0.9.0 preview.** Child uses the usual rules. Together adds supervised web and video time. Parent temporarily lifts several restrictions, including bedtime and app limits. Switch back to Child before handing over the keyboard. A child who keeps typing can keep the idle timer from expiring. Sign out of other sites and close private tabs yourself.
+**Shared Windows computers in the 0.9.0 preview.** Child uses the usual rules. Together adds supervised web and video time. Parent temporarily lifts several restrictions, including bedtime and app limits. Switch back to Child before handing over the keyboard. A child who keeps typing can keep the idle timer from expiring. While Together or Parent is on, the Guard service starts its own program for a moment every few seconds in the signed-in session. It asks Windows when the keyboard or mouse was last used and learns only that time, not what was typed or which program was open. Sign out of other sites and close private tabs yourself.
 
 **Browser extension alone.** Its PIN and rules apply in that browser profile. It cannot control a game running outside the browser. Features that need the desktop service, including its parent report and video requests, are unavailable.
 
