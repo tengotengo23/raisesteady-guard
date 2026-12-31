@@ -231,7 +231,7 @@ jobs:
           $new = 'new\RaiseSteadyGuardSetup.exe'
           $version = (Get-Content ext\manifest.json -Raw | ConvertFrom-Json).version
           pwsh -NoProfile -File tests\upgrade\rehearse-upgrade.ps1 -Old old.exe -New $new -NewVersion $version `
-            -NewSha256 (Get-FileHash $new).Hash -FirefoxSha256 (Get-FileHash signed\raisesteady-guard-firefox.xpi).Hash -Out out -Disposable
+            -NewSha256 (Get-FileHash $new).Hash -Firefox signed\raisesteady-guard-firefox.xpi -Out out -Disposable
           if ($LASTEXITCODE -ne 0) { throw "rehearsal failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -264,7 +264,7 @@ jobs:
           $new = 'new\RaiseSteadyGuardSetup.exe'
           $version = (Get-Content ext\manifest.json -Raw | ConvertFrom-Json).version
           pwsh -NoProfile -File tests\upgrade\rehearse-upgrade.ps1 -Old old.exe -OldSha256 $hash -New $new -NewVersion $version `
-            -NewSha256 (Get-FileHash $new).Hash -FirefoxSha256 (Get-FileHash signed\raisesteady-guard-firefox.xpi).Hash -Out out -Disposable
+            -NewSha256 (Get-FileHash $new).Hash -Firefox signed\raisesteady-guard-firefox.xpi -Out out -Disposable
           if ($LASTEXITCODE -ne 0) { throw "rehearsal failed: $LASTEXITCODE" }
 
   # A parent at the computer, with real browsers, and everybody who must not get in.

@@ -5,7 +5,7 @@ named by -OldSha256), then the candidate, exactly as the 0.7.3 updater starts it
 A disposable Windows machine only, as an administrator:
 
   pwsh -File rehearse-upgrade.ps1 -Old OLD.exe -New NEW.exe -NewVersion X.Y.Z `
-       -NewSha256 HASH -FirefoxSha256 HASH -Out out -Disposable
+       -NewSha256 HASH -Firefox SIGNED.xpi -Out out -Disposable
 
 It downloads nothing and changes only this machine. Every wait has an end, every
 check prints one line, and the first failure ends it. Exit 0: all checks passed.
@@ -14,7 +14,7 @@ param(
   [Parameter(Mandatory)][string]$Old,
   [Parameter(Mandatory)][string]$New,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$NewSha256,
-  [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$FirefoxSha256,
+  [Parameter(Mandatory)][string]$Firefox,
   [Parameter(Mandatory)][string]$Out,
   [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$NewVersion,
   [string]$OldSha256 = 'ea55626148c763cf509a841050e47cad9ffd978ddc637949723cc2292d7f1262',
@@ -44,6 +44,14 @@ $tokenKey = "$chrome\3rdparty\extensions\$extension\policy"
 $pin = '2468'
 
 function Hash([string]$Path) { (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLowerInvariant() }
+
+# The version inside a signed add-on file.
+function AddOnVersion([string]$File) {
+  Add-Type -AssemblyName System.IO.Compression.FileSystem
+  $zip = [IO.Compression.ZipFile]::OpenRead($File)
+  try { ([IO.StreamReader]::new($zip.GetEntry('manifest.json').Open()).ReadToEnd() | ConvertFrom-Json).version }
+  finally { $zip.Dispose() }
+}
 
 # Ends with the program's own exit code, or stops it after the limit.
 function Run([string]$Name, [string]$File, [string]$Arguments, [int]$Want, [int]$Seconds = 180) {
@@ -118,6 +126,7 @@ Check 'administrator' $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Admi
 Check 'guard-not-installed' (-not ((Get-Service $service -ErrorAction SilentlyContinue) -or (Test-Path $folder) -or (Test-Path $entry) -or (Test-Path $tokenKey)))
 $Old = (Resolve-Path -LiteralPath $Old).Path
 $New = (Resolve-Path -LiteralPath $New).Path
+$Firefox = (Resolve-Path -LiteralPath $Firefox).Path
 Check 'old-setup-is-the-published-one' ((Hash $Old) -eq $OldSha256.ToLowerInvariant()) (Hash $Old)
 Check 'new-setup-is-the-expected-one' ((Hash $New) -eq $NewSha256.ToLowerInvariant()) (Hash $New)
 # The time used starts again at midnight. A run takes a few minutes.
@@ -143,15 +152,16 @@ try {
   Check 'update-without-guard-installs-nothing' (-not ((Get-Service $service -ErrorAction SilentlyContinue) -or (Test-Path $program)))
 
   # --- the published 0.7.3
-  Run 'install-073' $Old "/S /ACCOUNTS=all /BAND=9-12 /PIN=$pin" 0
+  Run 'install-old' $Old "/S /ACCOUNTS=all /BAND=9-12 /PIN=$pin" 0
   $null = State
   $token = Token
   $body = '{"browser":"edge","browseSec":7}'
   $null = Invoke-RestMethod "$url/usage" -Headers @{ 'X-KG-Token' = $token } -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 10
-  Protected '073' $token 7
-  ParentPage '073'
-  Others '073'
+  Protected 'old' $token 7
+  ParentPage 'old'
+  Others 'old'
   $oldProgram = Hash $program
+  $oldAddOn = Hash $xpi
   Write-Host "PROGRAM $((Get-ItemProperty $entry).DisplayVersion) $oldProgram"
 
   # --- the candidate, as the 0.7.3 updater starts it
@@ -164,7 +174,12 @@ try {
   $said = (& $program version | Out-String).Trim()
   Check 'updated-version' ($said -match ('(^|\s)v?' + [regex]::Escape($NewVersion) + '($|[+\s])')) $said
   Check 'updated-version-in-apps' ((Get-ItemProperty $entry).DisplayVersion -eq $NewVersion) (Get-ItemProperty $entry).DisplayVersion
-  Check 'updated-firefox-file' ((Hash $xpi) -eq $FirefoxSha256.ToLowerInvariant()) (Hash $xpi)
+  if ((AddOnVersion $Firefox) -eq $NewVersion) { Check 'updated-firefox-file' ((Hash $xpi) -eq (Hash $Firefox)) (Hash $xpi) }
+  else {
+    # A setup built before Mozilla has signed the new add-on carries none.
+    Write-Host "NOTE the new add-on file is NOT checked: signed/ has no $NewVersion"
+    Check 'updated-old-firefox-file-stays' ((Hash $xpi) -eq $oldAddOn) (Hash $xpi)
+  }
   $left = @(Get-ChildItem -LiteralPath $folder -Name | Where-Object { $_ -match '\.new\.' })
   Check 'updated-no-half-files' ($left.Count -eq 0) ($left -join ' ')
   Check 'updated-wrong-pin-refused' (-not (TryPin '9753'))
