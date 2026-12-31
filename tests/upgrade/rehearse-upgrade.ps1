@@ -1,12 +1,10 @@
 <#
 Upgrade rehearsal for Guard on Windows: the genuine 0.7.3 setup, then the
 candidate, exactly as the 0.7.3 updater starts it (/S /UPDATE).
-Based on the P2-414 job (upgrade-073.yml, 0.7.2 to 0.7.3).
+A disposable Windows machine only, as an administrator:
 
-NOT RUN BY ITS AUTHOR. A disposable Windows machine only, as an administrator:
-
-  pwsh -File rehearse-upgrade.ps1 -Old OLD.exe -New NEW.exe -NewSha256 HASH `
-       -FirefoxSha256 HASH -Out out -Disposable
+  pwsh -File rehearse-upgrade.ps1 -Old OLD.exe -New NEW.exe -NewVersion X.Y.Z `
+       -NewSha256 HASH -FirefoxSha256 HASH -Out out -Disposable
 
 It downloads nothing and changes only this machine. Every wait has an end, every
 check prints one line, and the first failure ends it. Exit 0: all checks passed.
@@ -17,7 +15,7 @@ param(
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$NewSha256,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$FirefoxSha256,
   [Parameter(Mandatory)][string]$Out,
-  [string]$NewVersion = '0.9.0',
+  [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$NewVersion,
   [string]$OldSha256 = 'ea55626148c763cf509a841050e47cad9ffd978ddc637949723cc2292d7f1262',
   [switch]$Disposable
 )

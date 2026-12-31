@@ -87,7 +87,8 @@ func (g *AccessGate) grant(c core.Config, i int, mode string, now time.Time, fro
 		return false
 	}
 	active, ok := g.fresh()
-	if !ok || from != active.Account() || !consoleAllowed(active, a) || active.Last.IsZero() || active.Last.After(now.Add(3*time.Second)) || now.Sub(active.Last) >= time.Duration(idleMinutes(a))*time.Minute {
+	now = notBefore(now, active.Last)
+	if !ok || from != active.Account() || !consoleAllowed(active, a) || active.Last.IsZero() || active.Last.After(now) || now.Sub(active.Last) >= time.Duration(idleMinutes(a))*time.Minute {
 		return false
 	}
 	if mode == "together" {
@@ -116,14 +117,16 @@ func (g *AccessGate) View(c core.Config, a core.Account, now time.Time) *AccessV
 	if g.mode == "" || a.Token != g.token {
 		return v
 	}
+	now = notBefore(now, g.last)
 	deadline := g.current.Last.Add(time.Duration(v.Idle) * time.Minute)
 	user, ok := g.Read()
 	if ok && !now.Before(deadline) && !user.Last.After(g.current.Last) {
 		user, ok = g.fresh()
 	}
+	now = notBefore(now, user.Last)
 	if !ok || c.SetupPending || g.version != c.SettingsVersion || !consoleAllowed(user, a) || user.ID != g.current.ID ||
 		user.Logon != g.current.Logon || user.SID != g.current.SID || user.Epoch != g.current.Epoch || user.Last.IsZero() || now.Before(g.last) || !now.Before(g.until) ||
-		user.Last.After(now.Add(3*time.Second)) || now.Sub(g.last) > 20*time.Second {
+		user.Last.After(now) || now.Sub(g.last) > 20*time.Second {
 		g.mode = ""
 		return v
 	}

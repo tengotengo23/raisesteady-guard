@@ -24,3 +24,15 @@ func (w grantWindow) running(real time.Time) bool {
 	wallRemaining := w.deadline.Round(0).Sub(real.Round(0))
 	return remaining > 0 && wallRemaining > 0 && (remaining-wallRemaining).Abs() < time.Second
 }
+
+// Requests overlap: one that read the clock first can be answered second, or wait
+// while a slow computer answers another. That is no clock set back.
+const overlap = 20 * time.Second
+
+// notBefore is now, or seen when something was already seen a little later.
+func notBefore(now, seen time.Time) time.Time {
+	if late := seen.Sub(now); late > 0 && late <= overlap {
+		return seen
+	}
+	return now
+}

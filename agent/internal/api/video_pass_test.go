@@ -114,6 +114,12 @@ func TestVideoPINAndRevocation(t *testing.T) {
 	if grant("2468") != http.StatusOK || r.s.videoPasses.active(acct, r.now) == nil {
 		t.Fatal("correct PIN grant failed")
 	}
+	// A browser that asked just before the approval, and is answered after it, must not take the pass away.
+	for _, early := range []time.Duration{time.Millisecond, 5 * time.Second} {
+		if p := r.s.videoPasses.active(acct, r.now.Add(-early)); p == nil || p.RemainingMS != videoDuration.Milliseconds() || r.s.videoPasses.active(acct, r.now) == nil {
+			t.Fatalf("a request from %v before the approval ended the pass", early)
+		}
+	}
 	if r.s.videoPasses.active(acct, r.now.Add(-time.Hour)) != nil || r.s.videoPasses.active(acct, r.now) != nil {
 		t.Fatal("clock rollback revived grant")
 	}

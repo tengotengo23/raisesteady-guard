@@ -1,5 +1,5 @@
 <#
-Verification branch only, on a disposable Windows machine, as an administrator:
+On a disposable Windows machine, as an administrator:
 a parent can sign in on the parent page of the installed Guard, with the real
 browsers too, and can use the computer alone or together with the child. Nobody
 else gets in that way: not from the background, not over a second session, not
@@ -111,6 +111,15 @@ function Mode {
   if ($s.PSObject.Properties['access'] -and $s.access) { return $s.access.mode }
   'not reported'
 }
+# Every browser asks for itself: what eight of them hear when they ask at once.
+function Modes {
+  $http = [Net.Http.HttpClient]::new()
+  try {
+    $http.DefaultRequestHeaders.Add('X-KG-Token', (Get-ItemProperty -LiteralPath $tokenKey).agentToken)
+    $asked = 1..8 | ForEach-Object { $http.GetStringAsync("$url/v1/state") }
+    foreach ($a in $asked) { ($a.GetAwaiter().GetResult() | ConvertFrom-Json).access.mode }
+  } finally { $http.Dispose() }
+}
 function Answers {
   for ($n = 0; $n -lt 60; $n++) { try { if ((State).band) { return } } catch { }; Start-Sleep 1 }
   throw 'the service does not answer'
@@ -178,13 +187,17 @@ try {
   Check 'parent-mode-starts' ($s.mode -match 'ok=access_parent' -and (Mode) -eq 'parent') "$(Show $s) state=$(Mode)"
   $html = curl.exe -s -m 20 -b "$work\jar-parent.txt" "$url/parent?lang=en" | Out-String
   Check 'parent-mode-signs-the-page-out' ($html -notmatch 'action="/parent/logout"' -and $html -match 'id="pin"')
-  $kept = $true; $used = [Diagnostics.Stopwatch]::StartNew()
-  while ($used.Elapsed.TotalSeconds -lt 75) { [Kg]::Nudge(); $idle = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep 5; if ((Mode) -ne 'parent') { $kept = $false; break } }
-  Check 'parent-mode-stays-while-used' $kept "$([int]$used.Elapsed.TotalSeconds) s, limit 60 s without use"
+  $heard = @(); $used = [Diagnostics.Stopwatch]::StartNew()
+  while ($used.Elapsed.TotalSeconds -lt 75 -and $heard -notcontains 'child') {
+    [Kg]::Nudge(); $idle = [Diagnostics.Stopwatch]::StartNew(); Start-Sleep 5; $heard += @(Modes)
+  }
+  $kept = $heard -notcontains 'child'
+  Check 'parent-mode-stays-while-used' $kept "$([int]$used.Elapsed.TotalSeconds) s, $($heard.Count) answers, limit 60 s without use"
   if ($kept) {
-    $null = WaitMode 'child' 90
+    # Eight every three seconds: the service takes 300 questions a minute.
+    do { Start-Sleep 3; $heard = @(Modes) } while ($heard -notcontains 'child' -and $idle.Elapsed.TotalSeconds -lt 90)
     $after = [int]$idle.Elapsed.TotalSeconds
-    Check 'parent-mode-ends-when-nobody-is-there' ((Mode) -eq 'child' -and $after -ge 50 -and $after -le 75) "$after s after the last mouse move"
+    Check 'parent-mode-ends-when-nobody-is-there' ((Mode) -eq 'child' -and $after -ge 57 -and $after -le 75) "$after s after the last mouse move"
   }
 
   [Kg]::Nudge()

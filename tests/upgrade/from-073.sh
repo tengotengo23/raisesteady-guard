@@ -11,12 +11,16 @@
 # A disposable machine with systemd only, as root. It installs 0.7.3, sets it
 # up, uses it, updates it with the very command the 0.7.3 updater runs, checks,
 # removes. One line for each check; exit 0 only if all passed.
+# The add-on file must be the signed one from signed/, when that has the
+# candidate's version (a release cannot be built with another one).
 set -uo pipefail
 kind=$1 seed=$2 old=$(readlink -f "$3") new=$(readlink -f "$4")
 here=$(cd "$(dirname "$0")" && pwd)
 svc=raisesteady-guard fx=/etc/firefox/policies/policies.json data=/var/lib/raisesteady-guard
 pol=/etc/opt/chrome/policies/managed/raisesteady-guard.json url=http://127.0.0.1:47615
-prog=/usr/bin/$svc; [ "$kind" != tar ] || prog=/opt/$svc/$svc
+prog=/usr/bin/$svc addon=/usr/lib/$svc/$svc.xpi
+[ "$kind" != tar ] || prog=/opt/$svc/$svc addon=/opt/$svc/$svc.xpi
+want=$(basename "$new" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1) signed=$here/../../signed/$svc-firefox.xpi
 export LAB_PIN=2468
 work=$(mktemp -d) missed=0
 unset LAB_COOKIE
@@ -35,6 +39,11 @@ up() { soon curl -fsS --max-time 3 -o /dev/null $url/parent/state; }
 # systemd starts a service at most five times in ten seconds.
 restart() { sleep 11; systemctl restart $svc.service && up; }
 version() { "$prog" version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+signed_version() { python3 -I -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))["version"])' "$signed" 2>/dev/null; }
+signed_addon() {
+  if [ "$(signed_version)" = "$want" ]; then check "$1-signed-add-on" cmp "$signed" $addon
+  else echo "NOTE $kind:$seed the add-on file is NOT checked: signed/ has no $want"; fi
+}
 firefox_rules() { jq -e '.policies.DNSOverHTTPS.Locked == true and .policies.ExtensionSettings["guard@raisesteady.com"].installation_mode == "force_installed"' $fx; }
 facts() { stat -c '%u:%g %a %y' "$1"; sha256sum <"$1"; }
 unpack() { rm -rf "$2"; mkdir -p "$2"; tar -xzf "$1" -C "$2" --strip-components=1; }
@@ -122,7 +131,8 @@ if [ "$seed" = fresh ]; then
   must installs install_new
   check says-what-comes-next said "Protection starts after setup"
   must answers up
-  check version test "$(version)" = 0.9.0
+  check version test "$(version)" = "$want"
+  signed_addon fresh
   check waits-for-the-setup sh -c "curl -fsS --max-time 5 $url/parent/state | jq -e .setup"
   check no-rules-before-the-setup test ! -e $pol
   check no-firefox-rules-before-the-setup test ! -e $fx
@@ -170,7 +180,8 @@ case $seed in
     check names-no-setting no said DisablePocket ;;
 esac
 must updated-answers up
-check updated-version test "$(version)" = 0.9.0
+check updated-version test "$(version)" = "$want"
+signed_addon updated
 protected updated 7
 [ "$seed" != pocket ] || check updated-keeps-the-other-setting jq -e '.policies.DisablePocket == true' $fx
 note='rewrote this Firefox settings file'

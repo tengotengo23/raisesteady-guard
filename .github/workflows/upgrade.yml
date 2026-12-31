@@ -1,52 +1,89 @@
-# Verification branch only, not a release: the published 0.7.3 on clean
-# computers, updated to this source with the command 0.7.3 itself runs.
-# Age, limit, time used, PIN, browser identity and other people's settings must
-# be the same afterwards, and the removal must leave nothing of Guard.
-name: upgrade from 0.7.3
+# The published 0.7.3 on clean computers, updated with the very command that 0.7.3 itself runs.
+# Age, limit, time used, PIN, browser identity and other people's settings must be the same
+# afterwards, and the removal must leave nothing of Guard. Then a parent signs in on Windows,
+# at the computer and from elsewhere, and so does everybody who must not get in.
+#
+# release.yml calls this with its tag: then the tests take the files of that very release run,
+# and without them there is no release. Without a tag this builds the files itself.
+name: upgrade
+
 on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The tag whose files (artifacts linux-files and windows-files) are tested"
+        type: string
+        required: true
+  workflow_dispatch:
   push:
-    branches: [verify/guard-0.9.0-upgrade]
-    paths-ignore: [.github/workflows/probe.yml, .github/workflows/linux.yml, .github/workflows/windows.yml, tests/upgrade/probe-session.ps1]
+    branches: [main, verify/guard-0.9.0-upgrade]
+    paths:
+      - "agent/**"
+      - "ext/**"
+      - "installer/**"
+      - "linux/**"
+      - "shared/**"
+      - "signed/**"
+      - "tools/**"
+      - "tests/upgrade/**"
+      - ".github/workflows/upgrade.yml"
+  pull_request:
+    paths:
+      - "agent/**"
+      - "ext/**"
+      - "installer/**"
+      - "linux/**"
+      - "shared/**"
+      - "signed/**"
+      - "tools/**"
+      - "tests/upgrade/**"
+      - ".github/workflows/upgrade.yml"
+
 permissions:
   contents: read
+
 env:
   OLD: https://github.com/tengotengo23/raisesteady-guard/releases/download/v0.7.3
+
 jobs:
   packages:
+    if: ${{ !inputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - { run: bash tests/upgrade/prepare.sh, shell: bash } # this branch only
       - uses: actions/setup-go@v5
         with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
-      - run: bash tests/upgrade/prepare.sh
       - run: shellcheck -S warning tests/upgrade/*.sh
       - name: Build and test (vet, all Go tests, packages)
         run: |
           go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.47.0
           NFPM="$(go env GOPATH)/bin/nfpm" bash tools/build-linux.sh
-      - run: cd dist/linux && sha256sum *.deb *.rpm *.tar.gz
+      - run: cd dist/linux && sha256sum ./*.deb ./*.rpm ./*.tar.gz
       - uses: actions/upload-artifact@v4
         with:
-          name: linux
+          name: linux-files
           path: |
             dist/linux/*.deb
             dist/linux/*.rpm
             dist/linux/*.tar.gz
+          if-no-files-found: error
           retention-days: 7
 
-  units:
+  race:
+    if: ${{ !inputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - { run: bash tests/upgrade/prepare.sh, shell: bash } # this branch only
       - uses: actions/setup-go@v5
         with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
-      - run: bash tests/upgrade/prepare.sh
       - run: bash tools/build-agent.sh --no-test
       - name: Go tests with the race detector
         run: go -C agent test -race -count=1 ./...
@@ -54,6 +91,7 @@ jobs:
 
   linux:
     needs: packages
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -72,12 +110,15 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
-        with: { name: linux, path: new }
+        with: { name: linux-files, path: new }
       - name: The published 0.7.3
         run: |
-          mkdir old && cd old
+          mkdir old
+          cd old
           for f in raisesteady-guard_0.7.3-1_{amd64,arm64}.deb raisesteady-guard-0.7.3-1.{x86_64,aarch64}.rpm raisesteady-guard-0.7.3-linux-{amd64,arm64}.tar.gz; do
             curl -fsSL --retry 5 -O "$OLD/$f"
           done
@@ -101,7 +142,7 @@ jobs:
           for kind in ${{ matrix.kinds }}; do
             case $kind in
               deb) old=(old/*_${{ matrix.cpu }}.deb); new=(new/*_${{ matrix.cpu }}.deb) ;;
-              rpm) old=(old/*.$rpmcpu.rpm); new=(new/*.$rpmcpu.rpm) ;;
+              rpm) old=(old/*."$rpmcpu".rpm); new=(new/*."$rpmcpu".rpm) ;;
               tar) old=(old/*-${{ matrix.cpu }}.tar.gz); new=(new/*-${{ matrix.cpu }}.tar.gz) ;;
             esac
             for case in absent pocket malformed backup fresh; do
@@ -111,26 +152,28 @@ jobs:
           exit $failed
 
   setup:
+    if: ${{ !inputs.tag }}
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - { run: bash tests/upgrade/prepare.sh, shell: bash } # this branch only
       - uses: actions/setup-go@v5
         with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
       - name: Build and test the agent and the setup
         shell: bash
         run: |
-          bash tests/upgrade/prepare.sh
           choco install nsis --version=3.11 -y --no-progress
           KG_WINRES=1 bash tools/build-agent.sh
           bash tools/build-installer.sh --skip-agent
           sha256sum dist/*.exe
       - uses: actions/upload-artifact@v4
-        with: { name: windows, path: dist/RaiseSteadyGuardSetup.exe, retention-days: 7 }
+        with: { name: windows-files, path: dist/RaiseSteadyGuardSetup.exe, if-no-files-found: error, retention-days: 7 }
 
   windows:
     needs: setup
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -140,9 +183,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
-        with: { name: windows, path: new }
+        with: { name: windows-files, path: new }
       - name: Update from the published 0.7.3
         shell: pwsh
         run: |
@@ -150,17 +195,18 @@ jobs:
           Set-TimeZone -Id 'Tokyo Standard Time'
           Invoke-WebRequest "$env:OLD/RaiseSteadyGuardSetup.exe" -OutFile old.exe
           $new = 'new\RaiseSteadyGuardSetup.exe'
-          # This build carries no add-on file (tests/upgrade/prepare.sh), so the file of 0.7.3 stays.
-          pwsh -NoProfile -File tests\upgrade\rehearse-upgrade.ps1 -Old old.exe -New $new `
-            -NewSha256 (Get-FileHash $new).Hash -FirefoxSha256 ad0063e058f2e5af5078431025f517581212d80210194c06c972f0203fbe59f7 -Out out -Disposable
+          $version = (Get-Content ext\manifest.json -Raw | ConvertFrom-Json).version
+          pwsh -NoProfile -File tests\upgrade\rehearse-upgrade.ps1 -Old old.exe -New $new -NewVersion $version `
+            -NewSha256 (Get-FileHash $new).Hash -FirefoxSha256 (Get-FileHash signed\raisesteady-guard-firefox.xpi).Hash -Out out -Disposable
           if ($LASTEXITCODE -ne 0) { throw "rehearsal failed: $LASTEXITCODE" }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "${{ matrix.on }}", path: out }
+        with: { name: "upgrade-log-${{ matrix.on }}", path: out, retention-days: 30 }
 
   # A parent at the computer, with real browsers, and everybody who must not get in.
   sign-in:
     needs: setup
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -170,14 +216,16 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - uses: actions/setup-python@v5
         if: matrix.on != 'windows-11-arm'
         with: { python-version: '3.13' }
       - uses: actions/download-artifact@v4
-        with: { name: windows, path: new }
+        with: { name: windows-files, path: new }
       - name: Sign in on the parent page of the installed Guard
         shell: pwsh
         run: pwsh -NoProfile -File tests\upgrade\sign-in.ps1 -Setup new\RaiseSteadyGuardSetup.exe -Disposable

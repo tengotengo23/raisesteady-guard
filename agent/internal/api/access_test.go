@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -365,5 +367,90 @@ func TestModesStartOnlyAtTheComputer(t *testing.T) {
 	b.login("2468")
 	if loc := choose("child"); !strings.Contains(loc, "ok=access_child") || mode() != "child" {
 		t.Fatal("back to Child from elsewhere:", loc, mode())
+	}
+}
+
+// Every browser and the service's own loop ask for themselves, so requests overlap: one that read the clock first
+// can be answered second. That must not end a mode, and it must not lengthen one or bring it back.
+func TestAccessOverlappingRequests(t *testing.T) {
+	r := newRig(t)
+	r.cfg.Accounts[0].ReturnMinutes = 1
+	start := r.now
+	user := Console{ID: 1, SID: kidA, Logon: 1, Last: start}
+	r.s.Access = &AccessGate{Read: func() (Console, bool) { return user, true }}
+	mode := func(at time.Duration) string {
+		return r.s.Access.View(r.cfg, r.cfg.Accounts[0], start.Add(at)).Mode
+	}
+	for _, m := range []string{"parent", "together"} {
+		user.Last = start
+		if !r.s.Access.change(r.cfg, 0, m, start) {
+			t.Fatal(m, "did not start")
+		}
+		for _, at := range []time.Duration{
+			-2 * time.Millisecond, // asked before the choice, answered after it
+			3 * time.Second,
+			3*time.Second - time.Millisecond,
+			9 * time.Second,
+			4 * time.Second, // waited five seconds on a slow computer
+		} {
+			if got := mode(at); got != m {
+				t.Fatalf("%s ended by a request from %v: %s", m, at, got)
+			}
+		}
+		// Somebody used the mouse while the request waited for its answer.
+		user.Last = start.Add(17 * time.Second)
+		if got := mode(12 * time.Second); got != m {
+			t.Fatalf("%s ended by a late answer: %s", m, got)
+		}
+		// Nobody is there from 17 seconds on. An older request does not move the end.
+		for _, at := range []int{30, 45, 60, 76, 70} {
+			if got := mode(time.Duration(at) * time.Second); got != m {
+				t.Fatalf("%s ended after %d s: %s", m, at, got)
+			}
+		}
+		for _, at := range []int{77, 76, 60} {
+			if got := mode(time.Duration(at) * time.Second); got != "child" {
+				t.Fatalf("%s goes on after %d s", got, at)
+			}
+		}
+		// A clock that was set back is not an overlap.
+		user.Last = start
+		if !r.s.Access.change(r.cfg, 0, m, start) || mode(-time.Minute) != "child" || mode(time.Second) != "child" {
+			t.Fatal(m, "goes on with the clock set back")
+		}
+	}
+}
+
+// The same with the real clock: two browsers and the service's loop at once.
+func TestAccessWithSeveralBrowsers(t *testing.T) {
+	r := newRig(t)
+	r.s.Now = time.Now
+	r.s.Access = &AccessGate{Read: func() (Console, bool) {
+		return Console{ID: 1, SID: kidA, Logon: 1, Last: time.Now()}, true
+	}}
+	if !r.s.Access.change(r.cfg, 0, "parent", time.Now()) {
+		t.Fatal("did not start")
+	}
+	var asked, ended atomic.Int64
+	var all sync.WaitGroup
+	end := time.Now().Add(300 * time.Millisecond)
+	for range 2 {
+		all.Go(func() {
+			for time.Now().Before(end) {
+				asked.Add(1)
+				if r.s.state(r.cfg, 0).Access.Mode != "parent" {
+					ended.Add(1)
+				}
+			}
+		})
+	}
+	all.Go(func() {
+		for time.Now().Before(end) {
+			r.s.Access.Poll(r.cfg, r.s.now())
+		}
+	})
+	all.Wait()
+	if asked.Load() < 100 || ended.Load() != 0 {
+		t.Fatalf("Parent mode ended by itself: %d of %d answers", ended.Load(), asked.Load())
 	}
 }
