@@ -111,7 +111,9 @@ try {
   Check 'updates-itself' ((Get-ItemProperty $entry).DisplayVersion -eq $To)
   Protected 'updated'
   Is $To
-  for ($n = 0; $n -lt 30; $n++) {
+  # Since 0.9.0 a new version notes its arrival after its first two minutes, not at once: until
+  # then the setup can still bring the old one back.
+  for ($n = 0; $n -lt 240; $n++) {
     $r = Get-Content -Raw -LiteralPath $record | ConvertFrom-Json -AsHashtable
     if ($r['lastUpdate'] -gt [datetime]'2026-01-01' -and -not $r['pending']) { break }
     Start-Sleep 1
