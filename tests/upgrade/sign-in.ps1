@@ -219,9 +219,12 @@ try {
     Set-ItemProperty $ts fDenyTSConnections 0
     Start-Service TermService
     Set-Content -LiteralPath "$work\p.txt" $pw
-    $viewer = Start-Process powershell.exe -PassThru -ArgumentList '-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', 'tests\upgrade\rdp.ps1', '-User', 'kgremote', '-PasswordFile', "$work\p.txt", '-Until', "$work\stop.txt", '-Log', "$work\rdp.log"
+    python -m pip install --quiet --disable-pip-version-check --only-binary=:all: --target "$work\py" aardwolf==0.2.17
+    if ($LASTEXITCODE -ne 0) { throw 'pip install aardwolf failed' }
+    $env:PYTHONPATH = "$work\py"
+    $viewer = Start-Process python -PassThru -NoNewWindow -ArgumentList 'tests\upgrade\rdp.py', 'kgremote', "$work\p.txt", "$work\stop.txt", "$work\rdp.log"
     $there = $false
-    for ($n = 0; $n -lt 60 -and -not $there; $n++) { Start-Sleep 2; $there = [bool](quser 2>$null | Select-String '^\s*kgremote\s+rdp-tcp#\d+\s+\d+\s+Active') }
+    for ($n = 0; $n -lt 60 -and -not $there -and -not $viewer.HasExited; $n++) { Start-Sleep 2; $there = [bool](quser 2>$null | Select-String '^\s*kgremote\s+rdp-tcp#\d+\s+\d+\s+Active') }
     Get-Content "$work\rdp.log" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  rdp: $_" }
     qwinsta | ForEach-Object { Write-Host "  $_" }
     Check 'remote-desktop-opened' $there
@@ -270,20 +273,44 @@ try {
     Check "$How-then-back-signs-in" ($s.login -eq '303' -and $s.open) (Show $s)
     Check "$How-then-back-child" ((Mode) -eq 'child') (Mode)
   }
-  Away 'switched' { AsSystem "%SystemRoot%\System32\tsdiscon.exe $mine"; Start-Sleep 2; Write-Host "  switched: console=$([Kg]::WTSGetActiveConsoleSessionId()) mine=$mine" }
-  Back 'switched'
-
   $asked = $false
-  $lock = { $script:asked = [Kg]::LockWorkStation(); Start-Sleep 3; Write-Host "  locked: asked=$script:asked desktop=$([Kg]::Desktop()) LogonUI=$([bool](Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $mine))" }
+  $lock = {
+    $script:asked = [Kg]::LockWorkStation()
+    for ($n = 0; $n -lt 15 -and [Kg]::Desktop() -eq 'Default'; $n++) { Start-Sleep 1 }
+    Start-Sleep 1
+    Write-Host "  locked: asked=$script:asked desktop=$([Kg]::Desktop()) LogonUI=$([bool](Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $mine))"
+  }
+  foreach ($k in 'HKCU:', 'HKLM:') {
+    $k += '\Software\Microsoft\Windows\CurrentVersion\Policies\System'
+    $v = Get-ItemProperty $k -ErrorAction SilentlyContinue
+    if ($v -and $v.PSObject.Properties['DisableLockWorkstation']) {
+      Write-Host "  $k DisableLockWorkstation was $($v.DisableLockWorkstation)"
+      Set-ItemProperty $k DisableLockWorkstation 0
+    }
+  }
   # Does LockWorkStation really lock on this machine? The desktop says so.
   & $lock
   if ([Kg]::Desktop() -eq 'Default') {
     Note 'this machine does not lock its screen when asked: a locked screen is not checked here'
+    qwinsta | ForEach-Object { Write-Host "  $_" }
+    Get-Process winlogon, LogonUI, LockApp -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  $($_.ProcessName) in session $($_.SessionId)" }
   } else {
     Back 'locked-first'
     Away 'locked' $lock
     Back 'locked'
   }
+
+  # These machines sign their user in by themselves, which would end the switch
+  # after a moment.
+  $logon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+  $auto = (Get-ItemProperty $logon).PSObject.Properties['AutoAdminLogon']
+  Write-Host "  AutoAdminLogon was $(if ($auto) { $auto.Value } else { 'not set' })"
+  Set-ItemProperty $logon AutoAdminLogon '0'
+  $gone = { AsSystem "%SystemRoot%\System32\tsdiscon.exe $mine"; Start-Sleep 3; $script:console = [Kg]::WTSGetActiveConsoleSessionId(); Write-Host "  switched: console=$script:console mine=$mine" }
+  $console = $mine
+  Away 'switched' $gone
+  Check 'switched-really' ($console -ne $mine) "console=$console mine=$mine"
+  Back 'switched'
   $done = $true
 } catch {
   Write-Host "STOPPED $($_.Exception.Message) $($_.InvocationInfo.PositionMessage)"

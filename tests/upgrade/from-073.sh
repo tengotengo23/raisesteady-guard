@@ -118,18 +118,23 @@ finish() {
 }
 
 if [ "$seed" = fresh ]; then
-  setup() { KG_PIN=2468 "$prog" setup --yes --band 9-12 --pin-env KG_PIN --family-dns on; }
+  setup() { KG_PIN=$2 "$prog" setup --yes --band "$1" --pin-env KG_PIN --family-dns "$3"; }
   must installs install_new
   check says-what-comes-next said "Protection starts after setup"
   must answers up
   check version test "$(version)" = 0.9.0
   check waits-for-the-setup sh -c "curl -fsS --max-time 5 $url/parent/state | jq -e .setup"
-  check no-rules-before-the-setup sh -c "! ls $pol $fx 2>/dev/null"
-  must setup-in-a-terminal setup
+  check no-rules-before-the-setup test ! -e $pol
+  check no-firefox-rules-before-the-setup test ! -e $fx
+  must setup-in-a-terminal setup 9-12 2468 on
   must answers-after-setup soon used 0
   identity=$(token)
   protected set-up 0
-  check a-second-setup-is-refused no setup
+  # A second setup with another age, PIN and filter says that Guard is set up, and changes nothing.
+  sha256sum <$data/config.json >"$work/config"
+  setup 3-5 9999 off >"$work/said" 2>&1
+  check a-second-setup-says-so said "already set up"
+  check a-second-setup-changes-nothing test "$(sha256sum <$data/config.json)" = "$(cat "$work/config")"
   must restarted-answers restart
   protected restarted 0
   all_gone

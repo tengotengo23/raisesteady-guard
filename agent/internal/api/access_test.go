@@ -251,3 +251,62 @@ func TestSharedAccess(t *testing.T) {
 		t.Fatal("wrong Windows user")
 	}
 }
+
+// Windows' answer about the last key press may be some seconds old. A parent who
+// has just come back must not be refused for that, nor lose the mode at once.
+func TestAccessAsksAgain(t *testing.T) {
+	r := newRig(t)
+	r.cfg.Accounts[0].ReturnMinutes = 1
+	at := func(last time.Time) Console { return Console{ID: 1, SID: kidA, Logon: 7, Last: last} }
+	begin := r.now
+	old, latest := at(begin), at(begin)
+	r.s.Access = &AccessGate{
+		Read:    func() (Console, bool) { return old, true },
+		ReadNow: func() (Console, bool) { old = latest; return old, true }, // serves Read too from then on
+	}
+	mode := func() string { return r.s.state(r.cfg, 0).Access.Mode }
+	// The old answer says 59 seconds, then more than the limit; the parent is here.
+	for _, away := range []time.Duration{59 * time.Second, 64 * time.Second} {
+		old = at(begin)
+		r.now = begin.Add(away)
+		latest = at(r.now)
+		if !r.s.Access.change(r.cfg, 0, "together", r.now) || mode() != "together" {
+			t.Fatalf("%v after the old answer: %s", away, mode())
+		}
+		r.now = r.now.Add(4 * time.Second)
+		if mode() != "together" {
+			t.Fatalf("%v after the old answer: ended 4 seconds later", away)
+		}
+	}
+	// Used two seconds before the limit, which the old answer does not know yet.
+	start := latest.Last
+	for r.now.Before(start.Add(55 * time.Second)) {
+		r.now = r.now.Add(5 * time.Second)
+		mode()
+	}
+	latest = at(start.Add(58 * time.Second))
+	r.now = start.Add(61 * time.Second)
+	if mode() != "together" {
+		t.Fatal("ended although somebody was there before the limit")
+	}
+	// Then nobody: it ends when the limit is reached, and later use brings nothing back.
+	for r.now.Before(start.Add(116 * time.Second)) {
+		r.now = r.now.Add(5 * time.Second)
+		if mode() != "together" {
+			t.Fatalf("ended early, %v after the start", r.now.Sub(start))
+		}
+	}
+	r.now = start.Add(118 * time.Second)
+	if mode() != "child" {
+		t.Fatal("stayed although nobody was there")
+	}
+	latest = at(r.now)
+	if mode() != "child" {
+		t.Fatal("came back by itself")
+	}
+	// Without a fresh answer there is no mode.
+	r.s.Access.ReadNow = func() (Console, bool) { return Console{}, false }
+	if r.s.Access.change(r.cfg, 0, "together", r.now) {
+		t.Fatal("started without an answer")
+	}
+}

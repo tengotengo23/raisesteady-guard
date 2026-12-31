@@ -27,12 +27,12 @@ type lastInput struct {
 
 // read returns when the keyboard or mouse was last used in the session, or the
 // zero time if that cannot be learned. ask returns the count of the last input
-// and the count of the moment just before it was asked.
-func (l *lastInput) read(id uint32, logon int64, now time.Time, ask func() (last, count uint32, ok bool)) time.Time {
+// and the count of the moment just before it was asked. fresh asks in any case.
+func (l *lastInput) read(id uint32, logon int64, now time.Time, fresh bool, ask func() (last, count uint32, ok bool)) time.Time {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	same := l.id == id && l.logon == logon && !l.at.IsZero()
-	if same && now.Sub(l.asked) < askEvery {
+	if same && !fresh && now.Sub(l.asked) < askEvery {
 		return l.at
 	}
 	last, count, ok := ask()

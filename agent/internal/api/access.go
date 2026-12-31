@@ -21,6 +21,7 @@ type Console struct {
 }
 type AccessGate struct {
 	Read    func() (Console, bool)
+	ReadNow func() (Console, bool) // never an answer from a moment ago; nil: Read gives none
 	mu      sync.Mutex
 	current Console
 	token   string
@@ -47,6 +48,15 @@ func idleMinutes(a core.Account) int {
 func consoleAllowed(user Console, acct core.Account) bool {
 	return user.SID != "" && (acct.SID == core.AllSID || strings.EqualFold(user.SID, acct.SID))
 }
+
+// fresh reads the console for a decision that an answer from a moment ago
+// would spoil: a person who just came back would count as away.
+func (g *AccessGate) fresh() (Console, bool) {
+	if g.ReadNow != nil {
+		return g.ReadNow()
+	}
+	return g.Read()
+}
 func (g *AccessGate) change(c core.Config, i int, mode string, now time.Time) bool {
 	return g.grant(c, i, mode, now, "", nil)
 }
@@ -69,7 +79,7 @@ func (g *AccessGate) grant(c core.Config, i int, mode string, now time.Time, vid
 	if mode != "parent" && mode != "together" {
 		return false
 	}
-	active, ok := g.Read()
+	active, ok := g.fresh()
 	if !ok || !consoleAllowed(active, a) || active.Last.IsZero() || active.Last.After(now.Add(3*time.Second)) || now.Sub(active.Last) >= time.Duration(idleMinutes(a))*time.Minute {
 		return false
 	}
@@ -99,7 +109,11 @@ func (g *AccessGate) View(c core.Config, a core.Account, now time.Time) *AccessV
 	if g.mode == "" || a.Token != g.token {
 		return v
 	}
+	deadline := g.current.Last.Add(time.Duration(v.Idle) * time.Minute)
 	user, ok := g.Read()
+	if ok && !now.Before(deadline) && !user.Last.After(g.current.Last) {
+		user, ok = g.fresh()
+	}
 	if !ok || c.SetupPending || g.version != c.SettingsVersion || !consoleAllowed(user, a) || user.ID != g.current.ID ||
 		user.Logon != g.current.Logon || user.SID != g.current.SID || user.Epoch != g.current.Epoch || user.Last.IsZero() || now.Before(g.last) || !now.Before(g.until) ||
 		user.Last.After(now.Add(3*time.Second)) || now.Sub(g.last) > 20*time.Second {
@@ -112,7 +126,6 @@ func (g *AccessGate) View(c core.Config, a core.Account, now time.Time) *AccessV
 			return v
 		}
 	}
-	deadline := g.current.Last.Add(time.Duration(v.Idle) * time.Minute)
 	// Late input cannot extend a grant that already timed out between polls.
 	if user.Last.Before(g.current.Last) || !deadline.After(user.Last) || !now.Before(deadline) && !user.Last.After(g.current.Last) {
 		g.mode = ""

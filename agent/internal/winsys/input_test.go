@@ -18,9 +18,11 @@ func (r *inputRig) pass(d time.Duration) {
 	r.now = r.now.Add(d)
 	r.count += uint32(d / time.Millisecond)
 }
-func (r *inputRig) input() { r.last = r.count }
-func (r *inputRig) read(id uint32, logon int64) time.Time {
-	return r.l.read(id, logon, r.now, func() (uint32, uint32, bool) {
+func (r *inputRig) input()                                   { r.last = r.count }
+func (r *inputRig) read(id uint32, logon int64) time.Time    { return r.ask(id, logon, false) }
+func (r *inputRig) readNow(id uint32, logon int64) time.Time { return r.ask(id, logon, true) }
+func (r *inputRig) ask(id uint32, logon int64, fresh bool) time.Time {
+	return r.l.read(id, logon, r.now, fresh, func() (uint32, uint32, bool) {
 		r.asks++
 		return r.last, r.count, !r.fail
 	})
@@ -48,6 +50,31 @@ func TestLastInputTime(t *testing.T) {
 	}
 	r.pass(time.Second)
 	if got := r.read(1, 7); r.asks != 2 || !got.Equal(start.Add(4*time.Minute)) {
+		t.Fatalf("after %d questions: %v", r.asks, got)
+	}
+}
+
+// A choice on the parent page must not rest on an answer from before the parent
+// came back to the computer.
+func TestLastInputAskedNow(t *testing.T) {
+	r := newInputRig(5_000_000)
+	r.input()
+	start := r.now
+	r.pass(59 * time.Second)
+	if got := r.read(1, 7); !got.Equal(start) {
+		t.Fatalf("last input at %v, want %v", got, start)
+	}
+	r.pass(time.Second)
+	r.input()
+	r.pass(time.Second)
+	if got := r.read(1, 7); r.asks != 1 || !got.Equal(start) {
+		t.Fatalf("after %d questions: %v", r.asks, got)
+	}
+	if got := r.readNow(1, 7); r.asks != 2 || !got.Equal(start.Add(time.Minute)) {
+		t.Fatalf("asked now, after %d questions: %v", r.asks, got)
+	}
+	// The new answer serves everybody else too.
+	if got := r.read(1, 7); r.asks != 2 || !got.Equal(start.Add(time.Minute)) {
 		t.Fatalf("after %d questions: %v", r.asks, got)
 	}
 }

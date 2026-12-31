@@ -155,10 +155,11 @@ func Load(sys System, data *core.Data, p Paths, now func() time.Time) (*Agent, e
 	}
 	if win, ok := sys.(interface {
 		ActiveConsole() (api.Console, bool)
+		ActiveConsoleNow() (api.Console, bool)
 		LogTo(func(string, ...any))
 	}); ok {
 		win.LogTo(a.logf)
-		a.Access = &api.AccessGate{Read: win.ActiveConsole}
+		a.Access = &api.AccessGate{Read: win.ActiveConsole, ReadNow: win.ActiveConsoleNow}
 	}
 	a.Guard.Apps = data.Apps.Apps
 	a.Guard.Rules = appRules{a}

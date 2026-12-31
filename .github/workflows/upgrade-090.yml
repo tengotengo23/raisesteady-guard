@@ -173,6 +173,9 @@ jobs:
         with: { persist-credentials: false }
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
+      - uses: actions/setup-python@v5
+        if: matrix.on != 'windows-11-arm'
+        with: { python-version: '3.13' }
       - uses: actions/download-artifact@v4
         with: { name: windows, path: new }
       - name: Sign in on the parent page of the installed Guard

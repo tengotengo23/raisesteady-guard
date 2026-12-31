@@ -126,7 +126,7 @@ if grep -q '/user\.slice' "$CGROUP" 2>/dev/null; then
   exit 0
 fi
 if [ "$HOLD" != yes ]; then
-  echo "The update goes on now. The parent page of the new version says this too." >&2
+  echo "The update goes on now. The parent page of the new version may say this too." >&2
   exit 0
 fi
 {

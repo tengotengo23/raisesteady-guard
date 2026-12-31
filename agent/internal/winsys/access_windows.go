@@ -77,8 +77,12 @@ func onlySession() (uint32, person, bool) {
 func (s *Sys) LogTo(logf func(string, ...any)) { s.logf = logf }
 
 // ActiveConsole is the person at the computer's own screen, with the screen
-// unlocked, and when the keyboard or mouse was last used there.
-func (s *Sys) ActiveConsole() (api.Console, bool) {
+// unlocked, and when the keyboard or mouse was last used there. That time can
+// be a few seconds behind; ActiveConsoleNow asks Windows again.
+func (s *Sys) ActiveConsole() (api.Console, bool)    { return s.console(false) }
+func (s *Sys) ActiveConsoleNow() (api.Console, bool) { return s.console(true) }
+
+func (s *Sys) console(fresh bool) (api.Console, bool) {
 	epoch := parentEpoch.Load()
 	id := windows.WTSGetActiveConsoleSessionId()
 	if id == 0 || id == 0xffffffff {
@@ -88,7 +92,7 @@ func (s *Sys) ActiveConsole() (api.Console, bool) {
 	if !ok || who.lock != sessionUnlocked {
 		return api.Console{}, false
 	}
-	last := s.input.read(id, who.logon, time.Now(), func() (uint32, uint32, bool) {
+	last := s.input.read(id, who.logon, time.Now(), fresh, func() (uint32, uint32, bool) {
 		last, count, err := askLastInput(id)
 		if err != nil && s.logf != nil {
 			s.logf("last use of the keyboard or mouse: %v", err)
