@@ -43,6 +43,7 @@ permissions:
   contents: read
 
 env:
+  DOWNLOADS: https://github.com/tengotengo23/raisesteady-guard/releases/download
   OLD: https://github.com/tengotengo23/raisesteady-guard/releases/download/v0.7.3
 
 jobs:
@@ -150,6 +151,41 @@ jobs:
           done
           exit $failed
 
+  # Every older version that updates itself goes straight to the new one, whatever came between.
+  older:
+    needs: packages
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["0.4.6", "0.4.7", "0.5.0", "0.7.1", "0.7.2"]
+    name: from ${{ matrix.from }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with: { name: linux-files, path: new }
+      - name: The published ${{ matrix.from }}
+        run: |
+          mkdir old
+          cd old
+          grep "  v${{ matrix.from }}/raisesteady-guard" ../tests/upgrade/published.sha256 >sums
+          while read -r _ f; do curl -fsSL --retry 5 --create-dirs -o "$f" "$DOWNLOADS/$f"; done <sums
+          sha256sum -c sums
+      - name: A throwaway computer
+        run: bash tests/upgrade/container.sh registry.fedoraproject.org/fedora:43
+      - name: Update from ${{ matrix.from }}
+        run: |
+          sudo timedatectl set-timezone Asia/Tokyo
+          failed=0
+          sudo bash tests/upgrade/from-073.sh deb pocket old/*/*_amd64.deb new/*_amd64.deb || failed=1
+          sudo bash tests/upgrade/from-073.sh tar pocket old/*/*-amd64.tar.gz new/*-amd64.tar.gz || failed=1
+          sudo podman exec -w /kg kgpc bash tests/upgrade/from-073.sh rpm pocket old/*/*.x86_64.rpm new/*.x86_64.rpm || failed=1
+          exit $failed
+
   setup:
     if: ${{ !inputs.tag }}
     runs-on: windows-latest
@@ -200,6 +236,36 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: "upgrade-log-${{ matrix.on }}", path: out, retention-days: 30 }
+
+  older-windows:
+    needs: setup
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ["0.4.6", "0.4.7", "0.5.0", "0.7.1", "0.7.2"]
+    name: windows from ${{ matrix.from }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with: { name: windows-files, path: new }
+      - name: Update from the published ${{ matrix.from }}
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-TimeZone -Id 'Tokyo Standard Time'
+          $file = 'v${{ matrix.from }}/RaiseSteadyGuardSetup.exe'
+          $hash = (Get-Content tests\upgrade\published.sha256 | Where-Object { $_.EndsWith("  $file") }).Split(' ')[0]
+          Invoke-WebRequest "$env:DOWNLOADS/$file" -OutFile old.exe
+          $new = 'new\RaiseSteadyGuardSetup.exe'
+          $version = (Get-Content ext\manifest.json -Raw | ConvertFrom-Json).version
+          pwsh -NoProfile -File tests\upgrade\rehearse-upgrade.ps1 -Old old.exe -OldSha256 $hash -New $new -NewVersion $version `
+            -NewSha256 (Get-FileHash $new).Hash -FirefoxSha256 (Get-FileHash signed\raisesteady-guard-firefox.xpi).Hash -Out out -Disposable
+          if ($LASTEXITCODE -ne 0) { throw "rehearsal failed: $LASTEXITCODE" }
 
   # A parent at the computer, with real browsers, and everybody who must not get in.
   sign-in:

@@ -1,6 +1,6 @@
 #!/bin/bash
 # from-073.sh KIND CASE OLD NEW
-#   KIND deb | rpm | tar    OLD the published 0.7.3 file    NEW the candidate
+#   KIND deb | rpm | tar    OLD the published 0.7.3 file (or an older one)    NEW the candidate
 #   CASE absent     there is no Firefox policies.json before Guard
 #        pocket     another program made one (compact text, readable)
 #        malformed  there is one that Firefox cannot read
@@ -20,7 +20,8 @@ svc=raisesteady-guard fx=/etc/firefox/policies/policies.json data=/var/lib/raise
 pol=/etc/opt/chrome/policies/managed/raisesteady-guard.json url=http://127.0.0.1:47615
 prog=/usr/bin/$svc addon=/usr/lib/$svc/$svc.xpi
 [ "$kind" != tar ] || prog=/opt/$svc/$svc addon=/opt/$svc/$svc.xpi
-want=$(basename "$new" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1) signed=$here/../../signed/$svc-firefox.xpi
+number() { basename "$1" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; }
+want=$(number "$new") was=$(number "$old") signed=$here/../../signed/$svc-firefox.xpi
 export LAB_PIN=2468
 work=$(mktemp -d) missed=0
 unset LAB_COOKIE
@@ -155,7 +156,7 @@ fi
 must 073-installs install_old
 must 073-answers up
 must 073-setup env KG_PIN=2468 "$prog" setup --yes --band 9-12 --pin-env KG_PIN --family-dns on
-must 073-version test "$(version)" = 0.7.3
+must 073-version test "$(version)" = "$was"
 must 073-answers-after-setup soon used 0
 identity=$(token)
 must 073-counts-time curl -fsS --max-time 5 -H "X-KG-Token: $identity" -H 'Content-Type: application/json' -d '{"browser":"edge","browseSec":7}' $url/v1/usage
@@ -164,7 +165,7 @@ protected 073 7
 if [ "$kind" = rpm ] && wants_signature; then
   # This system takes no unsigned RPM from anybody but dnf: 0.7.3 cannot update itself here.
   check refused-by-the-system no update
-  check refused-keeps-073 test "$(version)" = 0.7.3
+  check refused-keeps-073 test "$(version)" = "$was"
   protected refused 7
   echo "NOTE $kind:$seed this system refuses an unsigned RPM; updated by hand with dnf"
   must update-by-hand by_hand

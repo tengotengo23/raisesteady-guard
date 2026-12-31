@@ -1,6 +1,7 @@
 <#
-Upgrade rehearsal for Guard on Windows: the genuine 0.7.3 setup, then the
-candidate, exactly as the 0.7.3 updater starts it (/S /UPDATE).
+Upgrade rehearsal for Guard on Windows: the genuine 0.7.3 setup (or an older one,
+named by -OldSha256), then the candidate, exactly as the 0.7.3 updater starts it
+(/S /UPDATE).
 A disposable Windows machine only, as an administrator:
 
   pwsh -File rehearse-upgrade.ps1 -Old OLD.exe -New NEW.exe -NewVersion X.Y.Z `
@@ -151,7 +152,7 @@ try {
   ParentPage '073'
   Others '073'
   $oldProgram = Hash $program
-  Write-Host "PROGRAM 0.7.3 $oldProgram"
+  Write-Host "PROGRAM $((Get-ItemProperty $entry).DisplayVersion) $oldProgram"
 
   # --- the candidate, as the 0.7.3 updater starts it
   Run 'update' $New '/S /UPDATE' 0
@@ -190,7 +191,7 @@ try {
   $diff = @(Compare-Object @($others) @(Values))
   Check 'removed-settings-exactly-as-before' ($diff.Count -eq 0) (($diff | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" }) -join '; ')
   $passed = $true
-  Write-Host "PASSED Windows upgrade 0.7.3 to $NewVersion"
+  Write-Host "PASSED Windows upgrade to $NewVersion"
 } finally {
   Stop-Transcript | Out-Null
   Write-Host "DONE passed=$passed log=$(Join-Path $Out 'rehearsal.log')"

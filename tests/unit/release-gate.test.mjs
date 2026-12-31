@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { JOBS, LARGEST, SYSTEMS, newer, options, refusals, routes, zips } from '../../tools/release-check.mjs';
+import { JOBS, LARGEST, OLDER, SYSTEMS, newer, options, refusals, routes, zips } from '../../tools/release-check.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -108,7 +108,14 @@ test('the check asks for exactly the jobs that the workflows run', () => {
   const windows = [...upgrade.matchAll(/^ {8}on: \[(.+)\]$/gm)].map((m) => m[1].split(', '));
   assert.equal(windows.length, 2);
   assert.match(upgrade, /\n {4}name: sign-in \$\{\{ matrix\.on \}\}\n/);
-  assert.deepEqual([...linux, ...windows[0], ...windows[1].map((w) => `sign-in ${w}`)].sort(), [...SYSTEMS].sort());
+  const older = [...upgrade.matchAll(/^ {8}from: (\[.+\])$/gm)].map((m) => JSON.parse(m[1]));
+  assert.deepEqual(older, [OLDER, OLDER]);
+  assert.match(upgrade, /\n {4}name: from \$\{\{ matrix\.from \}\}\n/);
+  assert.match(upgrade, /\n {4}name: windows from \$\{\{ matrix\.from \}\}\n/);
+  // Four published files of each older version, pinned.
+  const pinned = read('tests/upgrade/published.sha256').trimEnd().split('\n').map((l) => l.match(/^[0-9a-f]{64} {2}v([^/]+)\/\S+$/)[1]);
+  assert.deepEqual(pinned, OLDER.flatMap((v) => [v, v, v, v]));
+  assert.deepEqual([...linux, ...windows[0], ...windows[1].map((w) => `sign-in ${w}`), ...OLDER.map((v) => `from ${v}`), ...OLDER.map((v) => `windows from ${v}`)].sort(), [...SYSTEMS].sort());
 });
 
 // ---- The real tools, with a stand-in for GitHub, the stores and Android's certificate tool ----
