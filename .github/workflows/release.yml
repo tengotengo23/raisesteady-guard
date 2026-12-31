@@ -64,15 +64,18 @@ jobs:
       - name: Version from the tag
         run: |
           v="${TAG#v}"
-          grep -q "\"version\": \"$v\"" ext/manifest.json || { echo "ext/manifest.json version is not $v"; exit 1; }
+          grep -qF "\"version\": \"$v\"" ext/manifest.json || { echo "ext/manifest.json version is not $v"; exit 1; }
           echo "KG_VERSION=$v" >> "$GITHUB_ENV"
 
       - name: Install NSIS
         shell: pwsh
-        run: choco install nsis -y --no-progress
+        run: choco install nsis --version=3.11 -y --no-progress
 
       - name: Build and test the agent, with the Windows file details
         run: KG_WINRES=1 bash tools/build-agent.sh
+
+      - name: The program names exactly this source
+        run: node tools/program-source.mjs dist/raisesteady-guard-agent-*.exe
 
       - name: Upload the agent for signing
         id: agent-unsigned
@@ -155,9 +158,9 @@ jobs:
 
       - name: Build the extension zips
         run: |
-          grep -q "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
+          grep -qF "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
           node tools/build-ext.mjs
-          echo "::warning::NOT TESTED HERE: the browser stores do not serve this version yet"
+          python3 tools/check-store-payloads.py
 
       - name: Keep the zips for the release
         uses: actions/upload-artifact@v4
@@ -192,14 +195,15 @@ jobs:
 
       - name: Build and test the Linux program and packages
         run: |
-          grep -q "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
+          grep -qF "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
           KG_VERSION="${TAG#v}" NFPM="$(go env GOPATH)/bin/nfpm" bash tools/build-linux.sh
+
+      - name: The programs and the packages name exactly this source
+        run: node tools/program-source.mjs dist/linux/*
 
       # Unlike a development build this tag must be installable now. The
       # Linux build above also prepares the embedded data for the Go tests.
-      - run: 'echo "::warning::NOT TESTED HERE: the browser stores do not serve this version yet"'
       - name: Require current browser stores and matching bundled Firefox extension
-        if: false # this branch only
         shell: bash
         run: |
           set -euo pipefail

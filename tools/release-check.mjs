@@ -9,13 +9,15 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gunzipSync } from 'node:zlib';
+import { programSource } from './program-source.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const REPO = 'tengotengo23/raisesteady-guard';
 export const FEED = ['update.json', 'update.json.sig'];
 // Installed copies refuse a larger file (MaxDownload in agent/internal/update/update.go).
 export const LARGEST = 64 * 1024 * 1024;
+// The certificate of the Android app since its first release. Android itself refuses an update with another.
+export const ANDROID_SIGNER = '2f1543e39da9c5b0195c2f73643d6b203d6185ac8cab5f526b5eca021817bca5';
 
 // The jobs of .github/workflows/release.yml, and in it the clean computers of upgrade.yml: the
 // published 0.7.3 updated on each of them, and on Windows a parent signed in afterwards. The older
@@ -41,8 +43,11 @@ export const routes = (v) => ({
   'linux-arm64-tar': `raisesteady-guard-${v}-linux-arm64.tar.gz`,
 });
 export const zips = (v) => ['chromium', 'firefox'].map((b) => `raisesteady-guard-${v}-${b}.zip`);
+// Windows packs its setup in a way that is not read here: the release run asks its program instead.
+export const LINUX = ['deb', 'rpm', 'tar'].flatMap((kind) => ['amd64', 'arm64'].map((arch) => `linux-${arch}-${kind}`));
 const APK = /^raisesteady-guard-android-(\d+)\.(\d+)\.(\d+)\.apk$/;
 
+const digest = (b) => createHash('sha256').update(b).digest('hex');
 const numbers = (v) => (/^\d+\.\d+\.\d+$/.test(v ?? '') ? v.split('.').map(Number) : null);
 export function newer(a, b) {
   const x = numbers(a), y = numbers(b);
@@ -69,7 +74,8 @@ export function refusals(f) {
   must((run.headBranch === f.tag && run.headSha === f.commit) || (run.event === 'workflow_dispatch' && run.headBranch === 'main'),
     'the release run did not start from this tag, nor by hand from main');
   for (const job of JOBS) must(run.jobs?.[job] === 'success', `the release run has no success for: ${job}`);
-  for (const kind of ['linux-amd64-tar', 'linux-arm64-tar']) {
+  // All jobs of a run build the same tag. So this shows the right tag also for a run by hand.
+  for (const kind of LINUX) {
     const p = f.programs?.[kind];
     must(!!p && p.commit === f.commit && p.unchanged === true, `the program in ${routes(v)[kind]} does not name the tagged source`);
   }
@@ -79,7 +85,9 @@ export function refusals(f) {
   must(r.count === 1, `there is not exactly one release or draft for ${f.tag}`);
   must(r.draft === true, 'the release is not a draft; what is public already is never replaced');
   must(r.prerelease === false, 'the release is marked as a pre-release');
-  for (const name of files) {
+  const app = (list) => Object.keys(list ?? {}).filter((n) => APK.test(n));
+  const apks = [...new Set([...app(assets), ...app(f.built)])];
+  for (const name of [...files, ...apks]) {
     const a = assets[name], b = f.built?.[name];
     must(!!a && !!b && a.sha256 === b.sha256 && a.size === b.size, `${name} is not the file that the release run built and tested`);
     must(!!a && f.sums?.[name] === a.sha256, `${name} is not in SHA256SUMS.txt with this content`);
@@ -87,7 +95,9 @@ export function refusals(f) {
   for (const name of Object.values(routes(v))) {
     must(assets[name]?.size > 0 && assets[name].size <= LARGEST, `${name} is empty or larger than installed copies accept`);
   }
-  const apks = Object.keys(assets).filter((n) => APK.test(n));
+  for (const name of apks) {
+    must(!!assets[name] && assets[`${name}.sha256`]?.sha256 === digest(`${assets[name].sha256}  ${name}\n`), `${name}.sha256 does not name this Android app`);
+  }
   const known = [...files, ...FEED, 'SHA256SUMS.txt', ...apks.flatMap((n) => [n, `${n}.sha256`])];
   must(apks.length < 2, 'the release has more than one Android app');
   for (const name of Object.keys(assets)) must(known.includes(name), `the release has a file that nothing explains: ${name}`);
@@ -100,8 +110,9 @@ export function refusals(f) {
   must(newer(v, f.live?.version), `${v} is not newer than the version offered now (${f.live?.version})`);
   const now = f.live?.android, next = f.android;
   must(!!next, 'there is no Android app for the feed');
+  must(next?.cert_sha256 === ANDROID_SIGNER, 'the Android app has another signer');
   if (now) {
-    must(next?.cert_sha256 === now.cert_sha256, 'the Android app has another signer');
+    must(next?.cert_sha256 === now.cert_sha256, 'the Android app has another signer than the one offered now');
     must(next?.versionCode > now.versionCode || (next?.versionCode === now.versionCode && next.sha256 === now.sha256),
       'the Android app is older than the one offered now, or has the same version with another content');
   }
@@ -125,9 +136,15 @@ export function liveFeed(repo) {
   return signedFeed(body, sig);
 }
 
-const facts = (file) => { const b = readFileSync(file); return { sha256: createHash('sha256').update(b).digest('hex'), size: b.length }; };
-const folder = (dir) => Object.fromEntries(readdirSync(dir, { recursive: true, withFileTypes: true })
-  .filter((e) => e.isFile()).map((e) => [e.name, facts(join(e.parentPath, e.name))]));
+const facts = (file) => { const b = readFileSync(file); return { sha256: digest(b), size: b.length }; };
+function folder(dir) {
+  const files = {};
+  for (const e of readdirSync(dir, { recursive: true, withFileTypes: true }).filter((x) => x.isFile())) {
+    if (files[e.name]) throw Error(`two files are called ${e.name}`);
+    files[e.name] = facts(join(e.parentPath, e.name));
+  }
+  return files;
+}
 
 // Reads all facts; the release's own files are in dir/release afterwards.
 export function collect({ tag, repo = REPO, run: wanted, dir }) {
@@ -174,12 +191,7 @@ export function collect({ tag, repo = REPO, run: wanted, dir }) {
   });
   read('sums', () => Object.fromEntries(readFileSync(join(own, 'SHA256SUMS.txt'), 'utf8').trim().split('\n')
     .map((l) => l.match(/^([0-9a-f]{64}) [ *](\S+)$/).slice(1).reverse())));
-  // Go writes the commit into the program and says whether anything differed from it.
-  read('programs', () => Object.fromEntries(['linux-amd64-tar', 'linux-arm64-tar'].map((kind) => {
-    const all = gunzipSync(readFileSync(join(own, routes(v)[kind]))).toString('latin1');
-    const said = (what) => [...new Set([...all.matchAll(new RegExp(`\\tvcs\\.${what}=(\\w+)\\n`, 'g'))].map((m) => m[1]))].join();
-    return [kind, { commit: said('revision'), unchanged: said('modified') === 'false' }];
-  })));
+  read('programs', () => Object.fromEntries(LINUX.map((kind) => [kind, programSource(join(own, routes(v)[kind]))])));
 
   read('stores', () => { execFileSync('python3', [join(ROOT, 'tools/check-store-payloads.py'), own], { stdio: ['ignore', 'pipe', 'pipe'] }); return true; });
   read('live', () => { const m = liveFeed(repo); return { signed: !!m, version: m?.version, android: m?.android }; });
@@ -206,7 +218,7 @@ function android(gh, repo, tag, own, dir) {
   if (!name) return undefined;
   // The certificate comes from the app itself, never from the editable release notes.
   const tools = join(process.env.ANDROID_HOME || join(homedir(), 'Library/Android/sdk'), 'build-tools');
-  const out = execFileSync(join(tools, readdirSync(tools).sort().pop(), 'apksigner'), ['verify', '--print-certs', join(at, name)], {
+  const out = execFileSync(join(tools, readdirSync(tools).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop(), 'apksigner'), ['verify', '--print-certs', join(at, name)], {
     encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, JAVA_HOME: process.env.JAVA_HOME || '/opt/homebrew/opt/openjdk@17' },
   });
   const [, a, b, c] = name.match(APK).map(Number);

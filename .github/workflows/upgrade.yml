@@ -45,6 +45,7 @@ permissions:
 env:
   DOWNLOADS: https://github.com/tengotengo23/raisesteady-guard/releases/download
   OLD: https://github.com/tengotengo23/raisesteady-guard/releases/download/v0.7.3
+  RELEASE: ${{ inputs.tag }} # set in a release run: then nothing may be left for later
 
 jobs:
   packages:
@@ -136,7 +137,7 @@ jobs:
       - name: Update from 0.7.3 in every case
         run: |
           sudo timedatectl set-timezone Asia/Tokyo
-          if [ -n "${{ matrix.image }}" ]; then run() { sudo podman exec -w /kg kgpc "$@"; }; else run() { sudo "$@"; }; fi
+          if [ -n "${{ matrix.image }}" ]; then run() { sudo podman exec -w /kg -e "RELEASE=$RELEASE" kgpc "$@"; }; else run() { sudo "RELEASE=$RELEASE" "$@"; }; fi
           rpmcpu=$([ ${{ matrix.cpu }} = amd64 ] && echo x86_64 || echo aarch64)
           failed=0
           for kind in ${{ matrix.kinds }}; do
@@ -181,9 +182,9 @@ jobs:
         run: |
           sudo timedatectl set-timezone Asia/Tokyo
           failed=0
-          sudo bash tests/upgrade/from-073.sh deb pocket old/*/*_amd64.deb new/*_amd64.deb || failed=1
-          sudo bash tests/upgrade/from-073.sh tar pocket old/*/*-amd64.tar.gz new/*-amd64.tar.gz || failed=1
-          sudo podman exec -w /kg kgpc bash tests/upgrade/from-073.sh rpm pocket old/*/*.x86_64.rpm new/*.x86_64.rpm || failed=1
+          sudo "RELEASE=$RELEASE" bash tests/upgrade/from-073.sh deb pocket old/*/*_amd64.deb new/*_amd64.deb || failed=1
+          sudo "RELEASE=$RELEASE" bash tests/upgrade/from-073.sh tar pocket old/*/*-amd64.tar.gz new/*-amd64.tar.gz || failed=1
+          sudo podman exec -w /kg -e "RELEASE=$RELEASE" kgpc bash tests/upgrade/from-073.sh rpm pocket old/*/*.x86_64.rpm new/*.x86_64.rpm || failed=1
           exit $failed
 
   setup:

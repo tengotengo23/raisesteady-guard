@@ -176,7 +176,8 @@ try {
   Check 'updated-version-in-apps' ((Get-ItemProperty $entry).DisplayVersion -eq $NewVersion) (Get-ItemProperty $entry).DisplayVersion
   if ((AddOnVersion $Firefox) -eq $NewVersion) { Check 'updated-firefox-file' ((Hash $xpi) -eq (Hash $Firefox)) (Hash $xpi) }
   else {
-    # A setup built before Mozilla has signed the new add-on carries none.
+    # A setup built before Mozilla has signed the new add-on carries none. A release may not be that early.
+    Check 'updated-firefox-file-is-signed' (-not $env:RELEASE) "signed/ has no $NewVersion"
     Write-Host "NOTE the new add-on file is NOT checked: signed/ has no $NewVersion"
     Check 'updated-old-firefox-file-stays' ((Hash $xpi) -eq $oldAddOn) (Hash $xpi)
   }

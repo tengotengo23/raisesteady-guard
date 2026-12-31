@@ -11,8 +11,8 @@
 # A disposable machine with systemd only, as root. It installs 0.7.3, sets it
 # up, uses it, updates it with the very command the 0.7.3 updater runs, checks,
 # removes. One line for each check; exit 0 only if all passed.
-# The add-on file must be the signed one from signed/, when that has the
-# candidate's version (a release cannot be built with another one).
+# The add-on file must be the signed one from signed/. Only while a new version is
+# still being made may that have another version; with RELEASE set it is a MISS.
 set -uo pipefail
 kind=$1 seed=$2 old=$(readlink -f "$3") new=$(readlink -f "$4")
 here=$(cd "$(dirname "$0")" && pwd)
@@ -43,6 +43,7 @@ version() { "$prog" version 2>&1 | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1; 
 signed_version() { python3 -I -c 'import json,sys,zipfile; print(json.loads(zipfile.ZipFile(sys.argv[1]).read("manifest.json"))["version"])' "$signed" 2>/dev/null; }
 signed_addon() {
   if [ "$(signed_version)" = "$want" ]; then check "$1-signed-add-on" cmp "$signed" $addon
+  elif [ -n "${RELEASE:-}" ]; then check "$1-signed-add-on-is-$want" false
   else echo "NOTE $kind:$seed the add-on file is NOT checked: signed/ has no $want"; fi
 }
 firefox_rules() { jq -e '.policies.DNSOverHTTPS.Locked == true and .policies.ExtensionSettings["guard@raisesteady.com"].installation_mode == "force_installed"' $fx; }
@@ -165,6 +166,7 @@ protected 073 7
 if [ "$kind" = rpm ] && wants_signature; then
   # This system takes no unsigned RPM from anybody but dnf: 0.7.3 cannot update itself here.
   check refused-by-the-system no update
+  check refused-for-the-signature grep -i 'not verify' "$work/said"
   check refused-keeps-073 test "$(version)" = "$was"
   protected refused 7
   echo "NOTE $kind:$seed this system refuses an unsigned RPM; updated by hand with dnf"
@@ -173,7 +175,9 @@ else
   must update update
 fi
 case $seed in
-  absent) check says-nothing no said "please read this" ;;
+  absent)
+    check says-something test -s "$work/said"
+    check says-nothing-about-a-file no said "please read this" ;;
   *)
     check says-which-file said "$fx"
     check says-backup said "sudo cp -a BACKUP $fx"

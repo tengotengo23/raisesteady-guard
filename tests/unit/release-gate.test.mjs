@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { JOBS, LARGEST, OLDER, SYSTEMS, newer, options, refusals, routes, zips } from '../../tools/release-check.mjs';
+import { ANDROID_SIGNER, JOBS, LARGEST, LINUX, OLDER, SYSTEMS, newer, options, refusals, routes, zips } from '../../tools/release-check.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -22,11 +22,11 @@ const hash = (b) => createHash('sha256').update(b).digest('hex');
 function good() {
   const files = () => Object.fromEntries(FILES.map((n) => [n, { sha256: hash(n), size: 1000 }]));
   const program = () => ({ commit: SHA, unchanged: true });
-  const app = () => ({ sha256: 'b'.repeat(64), versionCode: 1001000, cert_sha256: 'c'.repeat(64) });
+  const app = () => ({ sha256: 'b'.repeat(64), versionCode: 1001000, cert_sha256: ANDROID_SIGNER });
   return {
     tag: TAG, commit: SHA, head: SHA, changed: '', main: 'identical', unread: {},
     run: { databaseId: 7, event: 'push', headBranch: TAG, headSha: SHA, status: 'completed', conclusion: 'success', jobs: Object.fromEntries(JOBS.map((j) => [j, 'success'])) },
-    programs: { 'linux-amd64-tar': program(), 'linux-arm64-tar': program() },
+    programs: Object.fromEntries(LINUX.map((kind) => [kind, program()])),
     built: files(), sums: Object.fromEntries(FILES.map((n) => [n, hash(n)])),
     release: { count: 1, draft: true, prerelease: false, assets: { ...files(), 'SHA256SUMS.txt': { sha256: hash('sums'), size: 900 } } },
     stores: true, live: { signed: true, version: '0.7.3', android: app() }, android: app(),
@@ -40,6 +40,31 @@ test('a release with all of its evidence is accepted, also on main’s way or st
   Object.assign(later.run, { event: 'workflow_dispatch', headBranch: 'main', headSha: 'd'.repeat(40) });
   later.android.versionCode++; later.android.sha256 = 'e'.repeat(64);
   assert.deepEqual(refusals(later), []);
+});
+
+// A release run that has the Android key builds, tests and attaches the app too.
+const APP = 'raisesteady-guard-android-1.2.0.apk';
+function withApp(f) {
+  const app = { sha256: hash('app'), size: 9 };
+  f.built[APP] = { ...app };
+  f.sums[APP] = app.sha256;
+  Object.assign(f.release.assets, { [APP]: { ...app }, [`${APP}.sha256`]: { sha256: hash(`${app.sha256}  ${APP}\n`), size: 99 } });
+  return f;
+}
+test('a new Android app is accepted only as the release run built it', () => {
+  assert.deepEqual(refusals(withApp(good())), []);
+  for (const [spoil, reason] of [
+    [(f) => { delete f.built[APP]; }, /1\.2\.0\.apk is not the file that the release run built/],
+    [(f) => { f.release.assets[APP].sha256 = hash('other'); }, /1\.2\.0\.apk is not the file that the release run built/],
+    [(f) => { delete f.release.assets[APP]; delete f.release.assets[`${APP}.sha256`]; }, /1\.2\.0\.apk is not the file that the release run built/],
+    [(f) => { delete f.sums[APP]; }, /1\.2\.0\.apk is not in SHA256SUMS/],
+    [(f) => { f.release.assets[`${APP}.sha256`].sha256 = hash('other'); }, /apk\.sha256 does not name this Android app/],
+    [(f) => { delete f.release.assets[`${APP}.sha256`]; }, /apk\.sha256 does not name this Android app/],
+  ]) {
+    const f = withApp(good());
+    spoil(f);
+    assert.ok(refusals(f).some((why) => reason.test(why)), `${reason}: ${refusals(f)}`);
+  }
 });
 
 test('nothing known is refused, and so is every fact that is missing alone', () => {
@@ -66,6 +91,8 @@ const WRONG = {
   'a run by hand from another branch': [(f) => { Object.assign(f.run, { event: 'workflow_dispatch', headBranch: 'verify/x' }); }, /did not start from this tag/],
   'a program from another source': [(f) => { f.programs['linux-arm64-tar'].commit = 'd'.repeat(40); }, /arm64\.tar\.gz does not name the tagged source/],
   'a program from a changed source': [(f) => { f.programs['linux-amd64-tar'].unchanged = false; }, /amd64\.tar\.gz does not name the tagged source/],
+  'a package from another source': [(f) => { f.programs['linux-amd64-deb'].commit = 'd'.repeat(40); }, /amd64\.deb does not name the tagged source/],
+  'a package that could not be read': [(f) => { delete f.programs['linux-arm64-rpm']; }, /aarch64\.rpm does not name the tagged source/],
   'a public release': [(f) => { f.release.draft = false; }, /not a draft/],
   'a pre-release': [(f) => { f.release.prerelease = true; }, /pre-release/],
   'two drafts': [(f) => { f.release.count = 2; }, /not exactly one release/],
@@ -81,6 +108,8 @@ const WRONG = {
   'a newer version offered now': [(f) => { f.live.version = '0.10.0'; }, /not newer/],
   'no Android app': [(f) => { f.android = undefined; delete f.live.android; }, /no Android app for the feed/],
   'another Android signer': [(f) => { f.android.cert_sha256 = 'd'.repeat(64); }, /another signer/],
+  'another Android signer where none is known': [(f) => { delete f.live.android; f.android.cert_sha256 = 'd'.repeat(64); }, /another signer/],
+  'a stranger’s Android app that is already offered': [(f) => { f.live.android.cert_sha256 = f.android.cert_sha256 = 'd'.repeat(64); }, /another signer/],
   'an older Android app': [(f) => { f.android.versionCode--; }, /older than/],
   'the same Android version with another content': [(f) => { f.android.sha256 = 'd'.repeat(64); }, /another content/],
 };
@@ -171,12 +200,21 @@ const stranger = generateKeyPairSync('ed25519').privateKey;
 const pem = (k) => k.export({ type: 'pkcs8', format: 'pem' });
 const feed = (body, key = privateKey) => [body, sign(null, Buffer.from(body), key).toString('base64') + '\n'];
 
+// The outside of a real package, with nothing but the stand-in for the program in it.
+function pack(name, program) {
+  const z = gzipSync(program), entry = (n, b) => Buffer.concat([Buffer.from(n.padEnd(16) + '0'.padEnd(32) + String(b.length).padEnd(10) + '`\n', 'latin1'), b, Buffer.alloc(b.length % 2, '\n')]);
+  const header = (entries, bytes) => { const h = Buffer.alloc(16 + 16 * entries + bytes); h.writeUInt32BE(0x8eade801); h.writeUInt32BE(entries, 8); h.writeUInt32BE(bytes, 12); return h; };
+  if (name.endsWith('.tar.gz')) return z;
+  if (name.endsWith('.deb')) return Buffer.concat([Buffer.from('!<arch>\n'), entry('debian-binary', Buffer.from('2.0\n')), entry('control.tar.gz', Buffer.from('odd')), entry('data.tar.gz', z)]);
+  if (name.endsWith('.rpm')) return Buffer.concat([Buffer.alloc(96), header(1, 5), Buffer.alloc(3), header(2, 7), z]);
+  return Buffer.from(program);
+}
 function write(file, body) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, body); return file; }
 // A small tagged repository with the real tools, and a world in which its release has all evidence.
 const first = join(base, 'first');
 {
   const repo = join(first, 'repo'), world = join(first, 'world'), git = (...a) => execFileSync('git', ['-C', repo, ...a], { encoding: 'utf8' }).trim();
-  for (const t of ['release-check.mjs', 'sign-update.mjs', 'check-store-payloads.py']) write(join(repo, 'tools', t), read(`tools/${t}`));
+  for (const t of ['release-check.mjs', 'program-source.mjs', 'sign-update.mjs', 'check-store-payloads.py']) write(join(repo, 'tools', t), read(`tools/${t}`));
   const raw = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64');
   write(join(repo, 'agent/internal/update/update.go'), `var publicKey   = mustKey("${raw}")\n`);
   write(join(repo, 'ext/manifest.json'), JSON.stringify({ version: V }));
@@ -189,12 +227,12 @@ const first = join(base, 'first');
   const commit = git('rev-parse', 'HEAD'), draft = join(world, 'releases', TAG);
   for (const name of FILES) {
     const program = `\0program ${name}\nbuild\tvcs.revision=${commit}\nbuild\tvcs.modified=false\n`;
-    const body = name.endsWith('.zip') ? readFileSync(join(world, name)) : name.endsWith('.tar.gz') ? gzipSync(program) : program;
+    const body = name.endsWith('.zip') ? readFileSync(join(world, name)) : pack(name, program);
     write(join(draft, name), body);
     write(join(world, 'run', name.endsWith('.zip') ? 'extension-files' : name.endsWith('.exe') ? 'windows-files' : 'linux-files', name), body);
   }
   write(join(draft, 'SHA256SUMS.txt'), FILES.map((n) => `${hash(readFileSync(join(draft, n)))}  ${n}\n`).join(''));
-  const apk = 'raisesteady-guard-android-1.1.0.apk', cert = 'c'.repeat(64);
+  const apk = 'raisesteady-guard-android-1.1.0.apk', cert = ANDROID_SIGNER;
   write(join(world, 'releases/v0.5.0', apk), 'app');
   const offered = JSON.stringify({ v: 1, version: '0.7.3', files: {}, android: { versionCode: 1001000, sha256: hash('app'), cert_sha256: cert } });
   feed(offered).forEach((b, i) => write(join(world, 'releases/v0.7.3', ['update.json', 'update.json.sig'][i]), b));
@@ -273,6 +311,11 @@ const REFUSED = {
   'a store with another extension': [(w) => cpSync(join(w.at, 'world', zips(V)[0]), join(w.at, 'world/store.crx')), /could not read stores: Chrome package unavailable/],
   'a store without the version': [(w) => rmSync(join(w.at, 'world/store.xpi')), /could not read stores/],
   'a public feed signed by a stranger': [(w) => feed('{"v":1,"version":"0.7.3"}', stranger).forEach((b, i) => writeFileSync(join(w.at, 'world/releases/v0.7.3', ['update.json', 'update.json.sig'][i]), b)), /no valid signature/],
+  'a package from another source': [(w) => {
+    const other = pack(deb, `\0program\nbuild\tvcs.revision=${'d'.repeat(40)}\nbuild\tvcs.modified=false\n`);
+    for (const f of [join(w.draft, deb), join(w.at, 'world/run/linux-files', deb)]) writeFileSync(f, other);
+    writeFileSync(join(w.draft, 'SHA256SUMS.txt'), FILES.map((n) => `${hash(readFileSync(join(w.draft, n)))}  ${n}\n`).join(''));
+  }, /amd64\.deb does not name the tagged source/],
   'half of a feed in the draft': [(w) => writeFileSync(join(w.draft, 'update.json'), '{}'), /half of a signed feed/],
   'a feed for other files in the draft': [(w) => feed('{"v":1,"version":"0.9.0","files":{}}').forEach((b, i) => writeFileSync(join(w.draft, ['update.json', 'update.json.sig'][i]), b)), /does not belong to these files/],
   'a key that installed copies do not trust': [(w) => writeFileSync(join(w.at, 'key.pem'), pem(stranger)), /not the key that installed copies trust/],
@@ -294,4 +337,27 @@ test('the real tools: 0.9.0 with its evidence goes out once, without it nothing 
     t.test('the verified way: check, dry run, rehearsal feed, attach, publish', verified),
     ...Object.entries(REFUSED).map(([name, [spoil, reason]]) => t.test(name, () => refused(name, spoil, reason))),
   ]);
+});
+
+test('the program names its source: the tool of the release run', async () => {
+  const w = world('program source'), files = Object.values(routes(V)).map((n) => join(w.draft, n));
+  const ask = (...list) => new Promise((done) => execFile(process.execPath, [join(w.at, 'repo/tools/program-source.mjs'), ...list], { encoding: 'utf8' }, (e, out) => done({ code: e ? e.code : 0, out })));
+  const fine = await ask(...files);
+  assert.equal(fine.code, 0, fine.out);
+  assert.equal(fine.out.match(/^ok /gm).length, files.length);
+  const commit = fine.out.match(/[0-9a-f]{40}/)[0];
+  for (const [what, program] of Object.entries({ another: 'd'.repeat(40), none: '' })) {
+    const file = write(join(w.at, what, deb), pack(deb, `\0\nbuild\tvcs.revision=${program}\nbuild\tvcs.modified=false\n`));
+    const r = await ask(files[0], file);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, new RegExp(`NOT THIS SOURCE ${deb}[^]*expected ${commit}`));
+  }
+  const changed = await ask(write(join(w.at, 'changed.exe'), `\0\nbuild\tvcs.revision=${commit}\nbuild\tvcs.modified=true\n`));
+  assert.equal(changed.code, 1);
+  assert.match(changed.out, /, changed/);
+  assert.equal((await ask()).code, 2);
+  for (const n of [deb, 'x.rpm', 'x.tar.gz']) assert.notEqual((await ask(write(join(w.at, 'broken', n), 'not a package at all'.repeat(20)))).code, 0, n);
+  const flow = read('.github/workflows/release.yml');
+  assert.ok(flow.includes('node tools/program-source.mjs dist/linux/*'));
+  assert.ok(flow.includes('node tools/program-source.mjs dist/raisesteady-guard-agent-*.exe'));
 });

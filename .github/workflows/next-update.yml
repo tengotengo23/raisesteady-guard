@@ -1,0 +1,90 @@
+# Verification branch only. 0.9.0 has to be able to update itself later on. So this very source is
+# built as 0.9.0 and as 0.9.1, with a signing key made for this run in place of the real one, and an
+# installed 0.9.0 has to find, check and install 0.9.1 by itself, as public-update.yml asks of a release.
+name: next update
+on:
+  push:
+    branches: [verify/guard-0.9.0-upgrade]
+    paths: ["tests/upgrade/next/**", "tests/upgrade/public.*", "agent/internal/update/**", ".github/workflows/next-update.yml"]
+permissions:
+  contents: read
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
+      - run: |
+          go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.47.0
+          NFPM="$(go env GOPATH)/bin/nfpm" bash tests/upgrade/next/build.sh linux
+      - uses: actions/upload-artifact@v4
+        with: { name: next-linux, path: next, if-no-files-found: error, retention-days: 2 }
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
+      - shell: bash
+        run: |
+          choco install nsis --version=3.11 -y --no-progress
+          bash tests/upgrade/next/build.sh windows
+      - uses: actions/upload-artifact@v4
+        with: { name: next-windows, path: next, if-no-files-found: error, retention-days: 2 }
+  linux:
+    needs: build-linux
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: ubuntu-24.04 deb, on: ubuntu-24.04, kind: deb }
+          - { name: ubuntu-24.04 archive, on: ubuntu-24.04, kind: tar }
+          - { name: ubuntu-24.04 arm64 deb, on: ubuntu-24.04-arm, kind: deb }
+          - { name: debian-13 deb, on: ubuntu-24.04, kind: deb, image: "docker.io/library/debian:13" }
+          - { name: fedora-44 rpm, on: ubuntu-24.04, kind: rpm, image: "registry.fedoraproject.org/fedora:44" }
+          - { name: fedora-45 rpm, on: ubuntu-24.04, kind: rpm, image: "registry.fedoraproject.org/fedora:45" }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: next-linux, path: next }
+      - name: A throwaway computer
+        if: matrix.image
+        run: bash tests/upgrade/container.sh ${{ matrix.image }}
+      - name: 0.9.0 updates itself
+        run: |
+          zone=UTC; [ "$(date -u +%H)" -lt 12 ] || zone=Asia/Kamchatka # far from midnight
+          sudo timedatectl set-timezone $zone
+          if [ -n "${{ matrix.image }}" ]; then run() { sudo podman exec -w /kg kgpc "$@"; }; else run() { sudo "$@"; }; fi
+          run bash tests/upgrade/next/linux.sh ${{ matrix.kind }}
+  windows:
+    needs: build-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        on: [windows-2022, windows-2025, windows-11-arm]
+    name: ${{ matrix.on }}
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        if: matrix.on != 'windows-11-arm'
+        with: { python-version: '3.13' }
+      - uses: actions/download-artifact@v4
+        with: { name: next-windows, path: next }
+      - name: 0.9.0 updates itself
+        shell: pwsh
+        run: |
+          Set-TimeZone -Id $(if ((Get-Date).ToUniversalTime().Hour -lt 12) { 'UTC' } else { 'Russia Time Zone 11' }) # far from midnight
+          pwsh -NoProfile -File tests\upgrade\next\windows.ps1
+          if ($LASTEXITCODE -ne 0) { throw "failed: $LASTEXITCODE" }
