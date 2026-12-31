@@ -1,6 +1,6 @@
 # Verification branch only, on a disposable Windows server: what Windows says and what
 # Guard answers while a person who worked here over remote desktop signs out.
-param([Parameter(Mandatory)][string]$Setup)
+param([Parameter(Mandatory)][string]$Setup, [Parameter(Mandatory)][string]$Program, [int]$Rounds = 6)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 $PSNativeCommandUseErrorActionPreference = $false
@@ -11,6 +11,13 @@ Copy-Item .github\probe\poll.ps1 "$work\poll.ps1"
 $p = Start-Process -FilePath $Setup -ArgumentList '/S', '/ACCOUNTS=all', '/BAND=13-15', '/PIN=2468' -PassThru
 $null = $p.Handle
 if (-not $p.WaitForExit(180000) -or $p.ExitCode -ne 0) { throw 'the setup failed' }
+# The same program, which also writes down every session event and why it refuses.
+Stop-Service RaiseSteadyGuard
+foreach ($try in 1..10) {
+  try { Copy-Item -Force $Program "$env:ProgramFiles\RaiseSteadyGuard\raisesteady-guard-agent.exe"; break } catch { if ($try -eq 10) { throw }; Start-Sleep 1 }
+}
+Start-Service RaiseSteadyGuard
+$why = Join-Path $env:ProgramData 'RaiseSteadyGuard\why.log'
 for ($n = 0; $n -lt 60; $n++) { if ((curl.exe -s -m 5 -o NUL -w '%{http_code}' "$url/parent") -eq '200') { break }; Start-Sleep 1 }
 $pw = 'Kg!' + [guid]::NewGuid().ToString('N') + 'a1'
 $null = New-LocalUser -Name kgremote -Password (ConvertTo-SecureString $pw -AsPlainText -Force) -PasswordNeverExpires
@@ -22,7 +29,8 @@ python -m pip install --quiet --disable-pip-version-check --only-binary=:all: --
 if ($LASTEXITCODE -ne 0) { throw 'pip install aardwolf failed' }
 $env:PYTHONPATH = "$work\py"
 $system = New-ScheduledTaskPrincipal -UserId 'S-1-5-18' -LogonType ServiceAccount -RunLevel Highest
-foreach ($round in 1..3) {
+$read = 0
+foreach ($round in 1..$Rounds) {
   Write-Host "ROUND $round"
   $viewer = Start-Process python -PassThru -NoNewWindow -ArgumentList 'tests\upgrade\rdp.py', 'kgremote', "$work\p.txt", "$work\stop-$round.txt", "$work\rdp-$round.log"
   $there = $false
@@ -30,7 +38,7 @@ foreach ($round in 1..3) {
   if (-not $there) { Write-Host 'remote desktop did not open'; Get-Content "$work\rdp-$round.log"; exit 1 }
   Start-Sleep 5
   $out = "$work\poll-$round.txt"
-  $a = New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -File $work\poll.ps1 50 $out"
+  $a = New-ScheduledTaskAction -Execute $pwsh -Argument "-NoProfile -File $work\poll.ps1 22 $out 0"
   $null = Register-ScheduledTask -Force -TaskName "kg-poll-$round" -Action $a -Principal $system
   Start-ScheduledTask "kg-poll-$round"
   for ($n = 0; $n -lt 40 -and -not (Test-Path $out); $n++) { Start-Sleep 1 }
@@ -52,6 +60,19 @@ foreach ($round in 1..3) {
     $at, $what = $line -split ' ', 2
     if ($what -ne $last) { if ($count) { Write-Host "$from - $to x$count $last" }; $last = $what; $from = $at; $count = 0 }
     $to = $at; $count++
+  }
+  # What Guard itself wrote down: events, refusals with their reason, acceptances counted.
+  $all = @(Get-Content $why); $lines = $all | Select-Object -Skip $read; $read = $all.Count
+  $count = 0; $longest = 0.0; $last = ''; $same = 0; $from = ''
+  foreach ($line in @($lines) + 'end END') {
+    $at, $what = $line -split ' ', 2
+    if ($what -match '^accepted after ([\d.]+) ms') { $count++; $longest = [math]::Max($longest, [double]$Matches[1]); $key = 'accepted' }
+    else { $key = $what -replace 'after [\d.]+ ms', 'after a moment' }
+    if ($key -ne $last -and $last) {
+      if ($last -eq 'accepted') { Write-Host "why $from - $to accepted x$same, longest $longest ms"; $longest = 0.0 } else { Write-Host "why $from - $to x$same $last" }
+    }
+    if ($key -ne $last) { $from = $at; $same = 0 }
+    $last = $key; $to = $at; $same++
   }
   Set-Content -LiteralPath "$work\stop-$round.txt" 'stop'
   $null = $viewer.WaitForExit(30000)

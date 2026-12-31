@@ -8,15 +8,34 @@ permissions:
   contents: read
   actions: read
 jobs:
+  program:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - { run: bash tests/upgrade/prepare.sh, shell: bash }
+      - run: git apply .github/probe/why.patch
+      - uses: actions/setup-go@v5
+        with: { go-version-file: agent/go.mod, cache-dependency-path: agent/go.sum }
+      - { run: bash tools/build-agent.sh --no-test, shell: bash }
+      - uses: actions/upload-artifact@v4
+        with: { name: why, path: dist/raisesteady-guard-agent-amd64.exe, if-no-files-found: error, retention-days: 1 }
   leaving:
+    needs: program
     strategy:
       fail-fast: false
       matrix:
-        on: [windows-2022, windows-2025]
-        n: [1, 2]
+        include:
+          - { on: windows-2022, n: 1 }
+          - { on: windows-2022, n: 2 }
+          - { on: windows-2022, n: 3 }
+          - { on: windows-2022, n: 4 }
+          - { on: windows-2025, n: 1 }
+          - { on: windows-2025, n: 2 }
     name: ${{ matrix.on }} ${{ matrix.n }}
     runs-on: ${{ matrix.on }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -24,5 +43,7 @@ jobs:
         with: { python-version: '3.13' }
       - uses: actions/download-artifact@v4
         with: { name: windows-files, path: new, run-id: "52934313647", github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: why, path: why }
       - shell: pwsh
-        run: pwsh -NoProfile -File .github\probe\leaving.ps1 -Setup new\RaiseSteadyGuardSetup.exe
+        run: pwsh -NoProfile -File .github\probe\leaving.ps1 -Setup new\RaiseSteadyGuardSetup.exe -Program why\raisesteady-guard-agent-amd64.exe

@@ -1,6 +1,6 @@
-# Verification branch only. Runs as Windows' own service account: every quarter of
-# a second it writes down which sessions Windows lists and how Guard answers a sign-in.
-param([int]$Seconds, [string]$Out)
+# Verification branch only. Runs as Windows' own service account: again
+# and again it writes down which sessions Windows lists and how Guard answers a sign-in.
+param([int]$Seconds, [string]$Out, [int]$Pause = 250)
 Add-Type -TypeDefinition @'
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class W {
@@ -36,9 +36,10 @@ while ($t.Elapsed.TotalSeconds -lt $Seconds) {
   $before = [W]::All()
   $ask = [Net.Http.HttpRequestMessage]::new('POST', "$url/parent/login")
   $ask.Headers.Add('Origin', $url)
+  $ask.Headers.ConnectionClose = $true # like curl: a new connection every time
   $ask.Content = [Net.Http.StringContent]::new('lang=en&pin=2468', [Text.Encoding]::ASCII, 'application/x-www-form-urlencoded')
   try { $said = [int]$http.Send($ask).StatusCode } catch { $said = $_.Exception.Message }
   Add-Content -LiteralPath $Out -Value "$([DateTime]::UtcNow.ToString('HH:mm:ss.fff')) $said$before"
-  Start-Sleep -Milliseconds 250
+  if ($Pause) { Start-Sleep -Milliseconds $Pause }
 }
 Set-Content -LiteralPath "$Out.done" 'done'
