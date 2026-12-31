@@ -115,8 +115,7 @@ func fetch(t *testing.T, u string) []byte {
 //
 //	KG_ONLINE=1 go test ./internal/core -run TestStoresPublishTheseIDs -v
 //
-// With KG_EXPECT_EXT_VERSION=0.4.2 it also fails while a store still serves
-// an older version than the package expects (run it before a release).
+// With KG_EXPECT_EXT_VERSION, a release requires exact parity at both stores.
 func TestStoresPublishTheseIDs(t *testing.T) {
 	if os.Getenv("KG_ONLINE") != "1" {
 		t.Skip("needs the internet: set KG_ONLINE=1")
@@ -156,7 +155,7 @@ func TestStoresPublishTheseIDs(t *testing.T) {
 			t.Fatalf("the Chrome Web Store has no installable item %s: %+v", a.ID, a)
 		}
 		t.Logf("Chrome Web Store: %s is at version %s", a.ID, a.Check.Version)
-		if expect != "" && versionLess(a.Check.Version, expect) {
+		if expect != "" && a.Check.Version != expect {
 			t.Errorf("the Chrome Web Store serves %s, the package expects %s", a.Check.Version, expect)
 		}
 	})
@@ -181,7 +180,7 @@ func TestStoresPublishTheseIDs(t *testing.T) {
 			t.Fatalf("the add-on is not public: status %q, version %q", out.Status, out.Current.Version)
 		}
 		t.Logf("addons.mozilla.org: %s is at version %s", out.GUID, out.Current.Version)
-		if expect != "" && versionLess(out.Current.Version, expect) {
+		if expect != "" && out.Current.Version != expect {
 			t.Errorf("addons.mozilla.org serves %s, the package expects %s", out.Current.Version, expect)
 		}
 	})

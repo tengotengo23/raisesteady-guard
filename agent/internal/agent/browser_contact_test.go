@@ -30,6 +30,13 @@ func TestBrowserContactRetainsLastObservedVersionWhenStale(t *testing.T) {
 		return api.BrowserStatus{}
 	}
 	a.Store.AddUsage(kidOn, store.Usage{Browser: "chrome", ExtensionVersion: "0.4.3"})
+	a.last.Errors = []string{"write policy files: unavailable"}
+	if c := chrome(); c.State != "unverified" || c.LastContact == "" {
+		t.Errorf("contact must not confirm policy after a failed write: %+v", c)
+	}
+	if r := a.Apply(false); len(r.Errors) != 0 {
+		t.Fatal("retry failed")
+	}
 	now = now.Add(ActiveWithin)
 	if c := chrome(); c.State != "active" || c.ExtensionVersion != "0.4.3" || c.AgoMin != 15 {
 		t.Errorf("at the recent contact boundary: %+v", c)

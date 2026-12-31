@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 
 	"raisesteady-guard/agent/internal/agent"
@@ -26,6 +27,11 @@ func openForDesktopUsers(agent.System, string) int { return 0 }
 
 func openPage(agent.System, bool, bool, io.Writer) int { return exitError }
 
+func lastInput(stderr io.Writer) int {
+	fmt.Fprintln(stderr, "This command works on Windows only.")
+	return exitUsage
+}
+
 func isAdmin() bool { return false }
 
 func isService() bool { return false }
@@ -37,6 +43,8 @@ func runService(func(ctx context.Context, logon <-chan string) error) error {
 func dataDir() string { return "" }
 
 const adminHint = "Please run this as an administrator."
+
+const canResetPin = false
 
 func checkAccounts(s string) (string, error) { return s, nil }
 

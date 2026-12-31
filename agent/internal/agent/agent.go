@@ -7,8 +7,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -59,29 +59,30 @@ func PathsIn(dir string) Paths {
 	}
 }
 
-type stateFile struct {
-	Policy    policy.State      `json:"policy"`
-	Langs     map[string]string `json:"langs"`
-	LastApply time.Time         `json:"lastApply"`
-}
-
 // Agent is the running agent.
 type Agent struct {
-	Sys   System
-	Data  *core.Data
-	Paths Paths
-	Now   func() time.Time
-	Log   func(format string, args ...any)
+	Access *api.AccessGate
+	Sys    System
+	Data   *core.Data
+	Paths  Paths
+	Now    func() time.Time
+	Log    func(format string, args ...any)
 
 	Store *store.Store
 	Lock  *core.Lockout
 	Guard *guard.Guard
 
+	saveMu  sync.Mutex // writing config.json; taken before mu
 	mu      sync.Mutex // cfg
 	cfg     core.Config
-	applyMu sync.Mutex // st, last
+	applyMu sync.Mutex // st, last and the rest of this group
 	st      stateFile
 	last    policy.Result
+	kept    []byte   // the record as state.json and its copy hold it
+	lost    bool     // there was no usable record
+	notes   []string // what Load found, for the log
+	damaged []string // files whose bytes are put aside before they are written again
+	healed  bool
 	foundMu sync.Mutex
 	found   []detect.Found
 
@@ -115,21 +116,26 @@ func (a *Agent) logf(format string, args ...any) {
 	}
 }
 
-// Load reads the configuration and state from disk.
+// Load reads the configuration and state from disk. A damaged file gives way
+// to its copy; the first apply, which only a process that writes makes, puts
+// things in order.
 func Load(sys System, data *core.Data, p Paths, now func() time.Time) (*Agent, error) {
 	a := &Agent{Sys: sys, Data: data, Paths: p, Now: now}
-	if err := core.LoadJSON(p.Config, &a.cfg); err != nil {
+	cfg, fromCopy, err := core.LoadKept[core.Config](p.Config)
+	if err != nil {
 		return nil, fmt.Errorf("read config: %w", err)
+	}
+	a.cfg = cfg
+	if fromCopy {
+		a.notes = append(a.notes, "config.json was damaged; its copy took its place")
+		a.damaged = append(a.damaged, p.Config)
 	}
 	if err := a.cfg.Validate(&data.Bands); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
 	a.refresh()
-	if err := core.LoadJSON(p.State, &a.st); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read state: %w", err)
-	}
-	if a.st.Langs == nil {
-		a.st.Langs = map[string]string{}
+	if err := a.loadState(); err != nil {
+		return nil, err
 	}
 	st, err := store.Open(p.Usage, a.Local)
 	if err != nil {
@@ -146,6 +152,14 @@ func Load(sys System, data *core.Data, p Paths, now func() time.Time) (*Agent, e
 	}); ok {
 		a.Guard.Classify = c.Classify // Linux
 		a.Guard.Linux = true
+	}
+	if win, ok := sys.(interface {
+		ActiveConsole() (api.Console, bool)
+		ActiveConsoleNow() (api.Console, bool)
+		LogTo(func(string, ...any))
+	}); ok {
+		win.LogTo(a.logf)
+		a.Access = &api.AccessGate{Read: win.ActiveConsole, ReadNow: win.ActiveConsoleNow}
 	}
 	a.Guard.Apps = data.Apps.Apps
 	a.Guard.Rules = appRules{a}
@@ -206,6 +220,9 @@ func (r appRules) State(sid string) (guard.AppState, bool) {
 	if !ok {
 		return guard.AppState{}, false
 	}
+	if session := r.a.Access.View(cfg, acct, r.a.Local()); session != nil && session.Mode == "parent" {
+		return guard.AppState{}, false
+	}
 	return AppStateFor(acct, r.a.Data, r.a.Store, r.a.Local()), true
 }
 
@@ -249,12 +266,9 @@ func (a *Agent) SaveConfig(c core.Config) error {
 	if err := c.Validate(&a.Data.Bands); err != nil {
 		return err
 	}
-	if err := core.SaveJSON(a.Paths.Config, c); err != nil {
+	if err := a.writeConfig(c); err != nil {
 		return err
 	}
-	a.mu.Lock()
-	a.cfg = c.Clone()
-	a.mu.Unlock()
 	keep := map[string]bool{}
 	for _, acct := range c.Accounts {
 		keep[acct.SID] = true
@@ -265,9 +279,26 @@ func (a *Agent) SaveConfig(c core.Config) error {
 	return nil
 }
 
+// writeConfig puts c on the disk and into memory, so that both always hold
+// the same settings.
+func (a *Agent) writeConfig(c core.Config) error {
+	a.saveMu.Lock()
+	defer a.saveMu.Unlock()
+	if err := core.SaveKept(a.Paths.Config, c); err != nil {
+		return err
+	}
+	a.mu.Lock()
+	a.cfg = c.Clone()
+	a.mu.Unlock()
+	return nil
+}
+
 // Protected reports whether a process owner's SID is protected.
 func (a *Agent) Protected(sid string) bool {
 	cfg := a.Config()
+	if cfg.SetupPending {
+		return false
+	}
 	if cfg.Mode == core.ModeAll {
 		if p, ok := a.Sys.(interface{ IsPerson(sid string) bool }); ok {
 			return p.IsPerson(sid) // Linux: a person's uid
@@ -315,6 +346,9 @@ func (a *Agent) Desired() []policy.Entry {
 	a.applyMu.Lock()
 	defer a.applyMu.Unlock()
 	cfg := a.Config()
+	if cfg.SetupPending {
+		return nil
+	}
 	return policy.Build(a.inputs(cfg), a.targets(cfg))
 }
 
@@ -325,6 +359,18 @@ func (a *Agent) Apply(offline bool) policy.Result {
 	a.applyMu.Lock()
 	defer a.applyMu.Unlock()
 	cfg := a.Config()
+	// The package starts the setup page before the installing adult has
+	// accepted system-wide changes. Even a flush or an empty reconciliation
+	// could change another application's files. Do neither while waiting.
+	if cfg.SetupPending {
+		// A previous Linux package may already have written managed files.
+		// Only undo those writes when the Linux image still records them.
+		if files, ok := a.Sys.Reg().(*policy.FileRegistry); ok && len(files.Written()) > 0 {
+			return a.applyLocked(nil, offline)
+		}
+		return policy.Result{}
+	}
+	a.heal()
 	desired := policy.Build(a.inputs(cfg), a.targets(cfg))
 	return a.applyLocked(desired, offline)
 }
@@ -339,6 +385,8 @@ func (a *Agent) Remove(offline bool) policy.Result {
 func (a *Agent) applyLocked(desired []policy.Entry, offline bool) policy.Result {
 	reg := a.Sys.Reg()
 	alias := policy.Alias{Registry: reg, Map: map[string]string{}}
+	mem := a.memory(a.Config(), desired == nil)
+	var unseen []string
 	if offline {
 		roots := map[string]bool{}
 		for _, e := range desired {
@@ -346,6 +394,11 @@ func (a *Agent) applyLocked(desired []policy.Entry, offline bool) policy.Result 
 		}
 		for _, r := range a.st.Policy.Records {
 			roots[r.Root] = true
+		}
+		if desired == nil {
+			for _, r := range mem.Roots {
+				roots[r] = true
+			}
 		}
 		for root := range roots {
 			sid, ok := strings.CutPrefix(root, `HKU\`)
@@ -360,6 +413,7 @@ func (a *Agent) applyLocked(desired []policy.Entry, offline bool) policy.Result 
 					continue
 				}
 				a.logf("could not load the profile of %s: %v", sid, err)
+				unseen = append(unseen, fmt.Sprintf("the profile of %s could not be opened: %v", sid, err))
 				continue
 			}
 			alias.Map[root] = mounted
@@ -370,20 +424,40 @@ func (a *Agent) applyLocked(desired []policy.Entry, offline bool) policy.Result 
 			}(sid)
 		}
 	}
-	res := policy.Apply(alias, &a.st.Policy, desired)
+	res := policy.ApplyWith(alias, &a.st.Policy, desired, mem)
+	res.Notes = slices.Concat(a.notes, res.Notes, unseen)
+	a.notes = nil
 	// Linux: the registry view is rendered to the browsers' policy files.
 	if f, ok := reg.(interface{ Flush() error }); ok {
 		if err := f.Flush(); err != nil {
 			res.Errors = append(res.Errors, "write policy files: "+err.Error())
 		}
 	}
-	a.last = res
-	a.st.LastApply = a.now()
-	if err := core.SaveJSON(a.Paths.State, &a.st); err != nil {
-		res.Errors = append(res.Errors, "save state: "+err.Error())
+	if f, ok := reg.(interface{ Notes() []string }); ok {
+		res.Notes = append(res.Notes, f.Notes()...)
 	}
+	previous := a.st.LastApply
+	if len(res.Errors) == 0 && res.Pending == 0 {
+		a.st.LastApply = a.now()
+	}
+	a.st.Problems = res.Errors
+	switch err := a.saveState(); {
+	case err == nil:
+		a.lost = false
+	case desired == nil && len(res.Errors) == 0 && a.st.Policy.Left() == 0:
+		// Everything is undone: there is nothing left to remember.
+	default:
+		a.st.LastApply = previous
+		if e := "save state: " + err.Error(); !slices.Contains(res.Errors, e) {
+			res.Errors = append(res.Errors, e)
+		}
+	}
+	a.last = res
 	for _, e := range res.Errors {
 		a.logf("policy: %s", e)
+	}
+	for _, n := range res.Notes {
+		a.logf("policy: %s", n)
 	}
 	return res
 }
@@ -404,6 +478,7 @@ func (a *Agent) forgetRoot(root string) {
 		}
 	}
 	a.st.Policy.CreatedKeys = keys
+	a.st.Policy.Moving = slices.DeleteFunc(a.st.Policy.Moving, func(m policy.Move) bool { return strings.EqualFold(m.Root, root) })
 }
 
 // Detect refreshes the list of installed browsers.
@@ -437,11 +512,16 @@ func (a *Agent) BrowserStatus() []api.BrowserStatus {
 	cfg := a.Config()
 	a.applyMu.Lock()
 	applied := map[string]bool{}
+	applyFailed := len(a.last.Errors) > 0
 	for _, r := range a.st.Policy.Records {
 		applied[r.Root] = true
 	}
 	a.applyMu.Unlock()
 	now := a.Local()
+	var folders map[string]string
+	if fs, ok := a.Sys.(interface{ ClosedFolders() map[string]string }); ok {
+		folders = fs.ClosedFolders()
+	}
 	var supported, closed []api.BrowserStatus
 	seen := map[string]bool{}
 	for _, f := range found {
@@ -449,7 +529,7 @@ func (a *Agent) BrowserStatus() []api.BrowserStatus {
 			key := "x|" + strings.ToLower(f.Path)
 			if !seen[key] {
 				seen[key] = true
-				closed = append(closed, api.BrowserStatus{Name: f.Name, Path: f.Path, State: "closed"})
+				closed = append(closed, api.BrowserStatus{Name: f.Name, Path: f.Path, State: "closed", Flatpak: strings.Contains(f.Path, "/flatpak/app/") && !strings.Contains(f.Path, "org.mozilla.firefox")})
 			}
 			continue
 		}
@@ -463,7 +543,7 @@ func (a *Agent) BrowserStatus() []api.BrowserStatus {
 			if cfg.Mode == core.ModeAll {
 				root = "HKLM"
 			}
-			b := api.BrowserStatus{Name: f.Name, Path: f.Path, State: "waiting"}
+			b := api.BrowserStatus{Name: f.Name, Path: f.Path, State: "waiting", SID: acct.SID}
 			if len(cfg.Accounts) > 1 {
 				b.Account = acct.Name
 			}
@@ -473,10 +553,17 @@ func (a *Agent) BrowserStatus() []api.BrowserStatus {
 			if c, ok := a.Store.LastContact(acct.SID, f.ID); ok && !c.At.After(now) {
 				age := now.Sub(c.At)
 				b.AgoMin = int(age / time.Minute)
+				b.LastContact = c.At.In(now.Location()).Format("2006-01-02 15:04 -07:00")
 				b.ExtensionVersion = c.ExtensionVersion
 				if age <= ActiveWithin {
 					b.State = "active"
 				}
+			}
+			// A heartbeat shows contact only. A failed write may affect
+			// several browser targets, so don't certify any until retry.
+			b.ClosedFolder = folders[f.ID]
+			if applyFailed || b.ClosedFolder != "" {
+				b.State = "unverified"
 			}
 			supported = append(supported, b)
 		}
@@ -496,9 +583,42 @@ func (a *Agent) LastResult() (policy.Result, time.Time, int) {
 // Server returns the HTTP server for the extension and the parent page.
 func (a *Agent) Server() *api.Server {
 	cfg := a.Config()
+	var allowed func(string, int, string) bool
+	if sys, ok := a.Sys.(interface {
+		SetupAllowed(string, int, string) bool
+	}); ok {
+		allowed = sys.SetupAllowed
+	}
+	var locked func() bool
+	if sys, ok := a.Sys.(interface{ FirefoxFamilyLock() bool }); ok {
+		locked = sys.FirefoxFamilyLock
+	}
+	var admin func(string, int) bool
+	var account func(string, int) string
+	if sys, ok := a.Sys.(interface{ ParentAccount(string, int) string }); ok {
+		account = sys.ParentAccount
+	}
+	if fs, ok := a.Sys.(interface{ AdminConnection(string, int) bool }); ok {
+		admin = fs.AdminConnection
+	}
 	return &api.Server{
-		Port: cfg.Port, Bands: &a.Data.Bands, Store: a.Store, Lock: a.Lock, Now: a.Local,
+		ParentAccount:   account,
+		AdminConnection: admin, ReviewPolicies: a.ReviewPolicies, DecidePolicy: a.DecidePolicy, RebuiltPolicies: a.RebuiltPolicies,
+		PolicyState: func() string {
+			r, _, _ := a.LastResult()
+			if len(r.Errors) > 0 {
+				return "policyFailed"
+			}
+			if r.Pending > 0 {
+				return "policyPending"
+			}
+			return "policyWritten"
+		},
+		FirefoxFamilyLock: locked,
+		SetupAllowed:      allowed,
+		Port:              cfg.Port, Bands: &a.Data.Bands, Store: a.Store, Lock: a.Lock, Now: a.Local, Access: a.Access,
 		Config: a.Config, Save: a.SaveConfig, Browsers: a.BrowserStatus,
+		Recheck:       func() { a.Detect() }, // P2-416: "Check again" looks, it changes nothing
 		News:          a.news(),
 		Apps:          a.Data.Apps.Apps,
 		WholeComputer: wholeComputer(a.Sys),
@@ -521,6 +641,7 @@ const (
 
 // Run is the service loop. A value on logon means a user signed in.
 func (a *Agent) Run(ctx context.Context, logon <-chan string) {
+	core.ClearTemp(a.Paths.Dir, time.Minute)
 	a.Detect()
 	r := a.Apply(false)
 	a.logf("started: %d written, %d unchanged, %d pending, %d errors", r.Written, r.Unchanged, r.Pending, len(r.Errors))
@@ -532,12 +653,17 @@ func (a *Agent) Run(ctx context.Context, logon <-chan string) {
 	defer saveT.Stop()
 	var retry <-chan time.Time
 	lastPrune := store.DayKey(a.Local())
+	recent := true // what a power cut left just before this start is still too young to clear
 	for {
 		select {
 		case <-ctx.Done():
 			_ = a.Store.Save()
 			return
 		case <-applyT.C:
+			if recent {
+				core.ClearTemp(a.Paths.Dir, time.Minute)
+				recent = false
+			}
 			a.Detect()
 			if r := a.Apply(false); r.Written+r.Removed > 0 || len(r.Errors) > 0 {
 				a.logf("loop: %d written, %d removed, %d pending, %d errors", r.Written, r.Removed, r.Pending, len(r.Errors))
@@ -553,6 +679,12 @@ func (a *Agent) Run(ctx context.Context, logon <-chan string) {
 			a.Detect()
 			a.Apply(false)
 		case <-guardT.C:
+			if a.Config().SetupPending {
+				continue
+			}
+			if a.Access != nil {
+				a.Access.Poll(a.Config(), a.Local())
+			}
 			if n, err := a.Guard.Tick(); n > 0 {
 				a.logf("closed %d browser or app process(es)", n)
 			} else if err != nil {

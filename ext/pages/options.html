@@ -10,7 +10,7 @@
 <script type="module" src="options.js"></script>
 </head>
 <body>
-<main class="kg-wrap kg-narrow kg-stack">
+<main class="kg-wrap kg-narrow kg-stack op-page">
   <h1 id="title"></h1>
 
   <!-- Managed by the Windows app -->
@@ -52,7 +52,7 @@
       <div id="newsOffRow" class="kg-row" hidden><button type="button" id="newsOff" class="kg-btn kg-ghost" data-i18n="newsOff"></button></div>
     </section>
 
-    <fieldset class="kg-card" style="border:1px solid var(--kg-line)">
+    <fieldset class="kg-card">
       <legend class="kg-label" data-i18n="ageTitle"></legend>
       <div id="ages" class="kg-choices" role="radiogroup"></div>
       <p class="kg-small kg-muted" data-i18n="ageHint" style="margin-top:8px"></p>
@@ -113,9 +113,12 @@
         <label class="kg-check"><input id="cat-origins" type="checkbox"><span data-i18n="catOrigins"></span></label>
         <label class="kg-check"><input id="cat-occult" type="checkbox"><span data-i18n="catOccult"></span></label>
         <label class="kg-check"><input id="cat-bait" type="checkbox"><span data-i18n="catBait"></span></label>
+        <label class="kg-check"><input id="cat-nasa" type="checkbox"><span data-i18n="catNasa"></span></label>
+        <label class="kg-check"><input id="cat-monuments" type="checkbox"><span data-i18n="catMonuments"></span></label>
+        <label class="kg-check"><input id="cat-politics" type="checkbox"><span data-i18n="catPolitics"></span></label>
       </fieldset>
       <p id="topicsHint" class="kg-muted" data-i18n="topicsHint"></p>
-      <label id="newsSetupRow" class="kg-check" hidden><input id="newsSetup" type="checkbox" checked><span><span data-i18n="newsSetup"></span> <span data-i18n="blogNotice"></span></span></label>
+      <label id="newsSetupRow" class="kg-check" hidden><input id="newsSetup" type="checkbox"><span><span data-i18n="newsSetup"></span> <span data-i18n="blogNotice"></span></span></label>
     </section>
 
     <section class="kg-card op-grid">
@@ -133,6 +136,10 @@
       <h2 data-i18n="helpBuild"></h2>
       <div class="kg-row"><a class="kg-btn" href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20idea" data-i18n="idea"></a></div>
       <p data-i18n="ideaNotice" class="kg-muted"></p>
+      <div class="kg-row"><a class="kg-btn kg-ghost" href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20content%20report" data-i18n="content"></a></div>
+      <p data-i18n="contentNotice" class="kg-muted"></p>
+      <div class="kg-row"><a class="kg-btn kg-ghost" href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20private%20report" data-i18n="concern"></a></div>
+      <p data-i18n="concernNotice" class="kg-muted"></p>
       <p data-i18n="joinNotice"></p>
       <a href="https://github.com/tengotengo23/raisesteady-guard" target="_blank" rel="noopener noreferrer" data-i18n="join"></a>
     </section>

@@ -138,7 +138,7 @@ test('the options page shows news text with textContent only and links with noop
   const html = readFileSync(new URL('../../ext/pages/options.html', import.meta.url), 'utf8');
   assert.equal(/innerHTML|insertAdjacentHTML|outerHTML|document\.write/.test(js), false);
   assert.match(js, /rel: 'noopener noreferrer'/);
-  assert.match(html, /<input id="newsSetup" type="checkbox" checked>/);
+  assert.match(html, /<input id="newsSetup" type="checkbox">/);
   // The address of the master panel never appears in the extension.
   assert.equal(/masterpanel/i.test(js + readFileSync(new URL('../../ext/ui/news.js', import.meta.url), 'utf8')), false);
   for (const l of ['en', 'ka', 'ru']) {

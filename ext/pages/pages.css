@@ -3,7 +3,10 @@
 /* Block page */
 .bp-main { min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; padding: clamp(16px, 6vh, 64px) 16px 32px; }
 .bp-card { width: 100%; max-width: 44rem; }
-.bp-art { width: 96px; height: 96px; margin: 0 0 12px; display: block; }
+.kg-brand { margin: 0 0 6px; font: 700 1rem/1.35 Orbitron, var(--kg-font); letter-spacing: -.02em; }
+.bp-card .kg-brand { margin-bottom: 20px; color: var(--kg-text-2); }
+.bp-card #quietHelp { margin-block: 16px; border-radius: var(--kg-radius-s); background: var(--kg-tint); padding: 2px 14px; }
+.bp-card #quietHelp summary { cursor: pointer; min-height: var(--kg-tap); padding: 10px 0; font-weight: 700; }
 .bp-site { display: inline-block; max-width: 100%; padding: 4px 12px; border-radius: var(--kg-radius-s); background: var(--kg-soft); font-weight: 600; overflow-wrap: anywhere; }
 .bp-help { margin-top: 0; font-size: 1.125em; font-weight: 650; overflow-wrap: anywhere; }
 .bp-sos { margin-top: var(--kg-gap); }
@@ -21,15 +24,43 @@
 .bp-req .kg-btn { justify-self: start; }
 
 /* New tab */
-.nt-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 8px 0 var(--kg-gap); }
-.nt-head h1 { margin: 0; }
-.nt-time { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 12px; }
-.nt-time .kg-card { padding: 16px 18px; }
-.nt-time-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-bottom: 8px; }
+.nt-page .kg-wrap { max-width: 70rem; padding-inline: clamp(18px, 4vw, 40px); }
+.nt-banner { background: var(--kg-banner); border-bottom: var(--kg-stroke); }
+.nt-banner .kg-wrap { padding-block: clamp(20px, 3vw, 34px) 24px; }
+.nt-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.nt-title { min-width: 0; }
+.nt-title h1 { font-size: clamp(1.65rem, 4vw, 2.7rem); line-height: 1.15; margin: 0; overflow-wrap: anywhere; }
+.nt-content { padding-block: 0 3rem; }
+.nt-section > h2, #lessonTitle { font: 700 clamp(1.26rem, 2.5vw, 1.65rem)/1.28 var(--kg-display); letter-spacing: -.022em; margin-bottom: 18px; }
+#timeTitle, #ppTime, #ppOn { margin-bottom: 9px; color: var(--kg-text); font-size: 1rem; font-weight: 650; }
+.nt-head #honestPlayback { flex-basis: 100%; margin: 0; }
+.local-help { min-width: 0; max-width: 100%; }
+.local-help summary { cursor: pointer; width: fit-content; max-width: 100%; padding: 9px 14px;
+  min-height: var(--kg-tap); border: var(--kg-stroke); border-radius: 24px; box-shadow: var(--kg-shadow-s);
+  color: var(--kg-text); background: var(--kg-surface); font-weight: 650; overflow-wrap: anywhere; }
+.local-help:not([open]) summary:hover { background: var(--kg-tint); }
+.local-help[open] { flex-basis: 100%; padding: 12px 16px; border: var(--kg-stroke);
+  border-radius: var(--kg-radius); background: var(--kg-surface); }
+.local-help[open] summary { padding-inline: 0; border-color: transparent; box-shadow: none; }
+.local-help p { max-width: 62ch; margin: 6px 0; }
+.local-help .bp-sos { border-top: 1px solid var(--kg-line); padding-top: 6px; }
+.local-help .bp-sos-pick { margin: 10px 0 4px; }
+#statusNotice { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+#retryStatus { border-color: currentColor; }
+.nt-time { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 18px; }
+.nt-time .kg-card { padding: 14px 18px 16px; border-radius: 16px; }
+.nt-time + .kg-small { margin: 14px 0 0; }
+.nt-time-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 12px; margin-bottom: 10px; align-items: baseline; }
+.nt-time-row span { font-variant-numeric: tabular-nums; font-weight: 600; }
+.nt-time .nt-time-row { font-size: 1.1rem; }
 .nt-time-row b { font-weight: 700; }
 .nt-search { display: flex; flex-wrap: wrap; gap: 10px; margin: var(--kg-gap-l) 0; }
-.nt-search .kg-input { flex: 1 1 14rem; min-height: 52px; border-radius: 999px; padding-inline: 1.1em; }
-.nt-search .kg-btn { min-height: 52px; }
+.nt-search .kg-input { flex: 1 1 14rem; min-height: 52px; border: var(--kg-stroke); border-radius: 999px; padding-inline: 1.3em; }
+.nt-search .kg-btn { min-height: 52px; padding-inline: 1.8em; }
+@media (max-width: 27rem) {
+  .nt-search .kg-btn { width: 100%; }
+  .nt-search .kg-input { min-width: 0; }
+}
 .nt-section { margin-top: var(--kg-gap-l); }
 .nt-videos:empty { display: none; }
 
@@ -41,14 +72,26 @@ html.pp-root, html.pp-root body { width: 22rem; min-height: 0; }
    match it and turn content-sized again (P2-271 review). Do not set a font-size on html: both rems must agree. */
 @media (min-width: 12rem) and (max-width: 21rem) { html.pp-root, html.pp-root body { width: auto; } }
 .pp { width: 100%; padding: 16px; }
-.pp h1 { font-size: var(--kg-size-l); }
+.pp h1 { font-size: 1.08rem; margin: -16px -16px 0; padding: 15px 16px; background: var(--kg-banner); border-bottom: var(--kg-stroke); }
+.pp > section { padding: 12px 14px; border-radius: 16px; background: var(--kg-surface); border: var(--kg-stroke); box-shadow: var(--kg-shadow-s); }
+.pp .kg-meter + .nt-time-row { margin-top: 14px; }
+.pp > .kg-small { line-height: 1.4; }
+.pp #parent { width: 100%; }
 .pp-list { list-style: none; margin: 0; padding: 0; }
-.pp-list li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--kg-line); }
+.pp-list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 6px 0; border-bottom: 1px solid var(--kg-line); overflow-wrap: anywhere; }
 .pp-list li:last-child { border-bottom: 0; }
 .pp-on { color: var(--kg-ok); font-weight: 650; }
 .pp-off { color: var(--kg-text-2); }
 
 /* Options */
+.op-page { padding-block: 28px 48px; }
+.op-page fieldset.kg-card { margin-inline: 0; min-width: 0; }
+.op-page .kg-choices { grid-template-columns: repeat(auto-fit, minmax(min(100%, 6rem), 1fr)); }
+.op-page .kg-choice span { overflow-wrap: anywhere; }
+.bp-card > .bp-sos { margin-bottom: var(--kg-gap); }
+.op-page > h1 { padding: 18px 20px; background: var(--kg-banner); border: var(--kg-stroke); border-radius: var(--kg-radius); box-shadow: var(--kg-shadow); }
+.op-page h2 { font-family: var(--kg-display); letter-spacing: -.02em; }
+.op-page .op-grid { gap: 22px; }
 .op-grid { display: grid; gap: var(--kg-gap); }
 .op-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 12px; }
 .op-actions { padding: 12px 0 16px; }

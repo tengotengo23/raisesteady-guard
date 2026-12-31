@@ -54,3 +54,21 @@ test('the popup never sizes itself from the viewport (Firefox thin popup)', () =
   const pp = /\n\.pp \{([^}]*)\}/.exec(css);
   assert.ok(pp && !/v[wh]\b/.test(pp[1]), '.pp has no vw/vh');
 });
+
+test('status and secondary text can be read on every page background, in light and dark (WCAG AA, 4.5 to 1)', () => {
+  const css = readFileSync(new URL('../../ext/ui/tokens.css', import.meta.url), 'utf8');
+  const [lightCss, darkCss] = css.split('@media (prefers-color-scheme: dark)');
+  const read = (src) => Object.fromEntries([...src.matchAll(/--kg-([\w-]+):\s*([^;]+);/g)].map(([, k, v]) => [k, v.trim()]));
+  const light = read(lightCss), themes = { light, dark: { ...light, ...read(darkCss) } };
+  const luminance = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+  for (const [name, theme] of Object.entries(themes)) {
+    const colour = (token) => { const v = theme[token], ref = /^var\(--kg-([\w-]+)\)$/.exec(v); return ref ? colour(ref[1]) : v; };
+    for (const text of ['ok', 'warn', 'stop', 'text-2', 'text']) for (const back of ['bg', 'surface', 'soft']) {
+      const [a, b] = [colour(text), colour(back)];
+      assert.match(a + b, /^(#[0-9a-f]{6}){2}$/, `${name}: ${text} on ${back} are plain colours`);
+      const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x), ratio = (hi + 0.05) / (lo + 0.05);
+      assert.ok(ratio >= 4.5, `${name}: ${text} ${a} on ${back} ${b} is ${ratio.toFixed(2)} to 1`);
+    }
+  }
+});

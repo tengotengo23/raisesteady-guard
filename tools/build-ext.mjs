@@ -161,6 +161,22 @@ function build(target, dev) {
   const out = join(DIST, `${target}${dev ? '-dev' : ''}`);
   rmSync(out, { recursive: true, force: true });
   copyTree(EXT, out);
+  // One set of licensed local typefaces for extension pages and the Go parent UI.
+  const fonts = join(out, 'ui', 'fonts');
+  mkdirSync(fonts, { recursive: true });
+  for (const name of ['geist-latin.woff2', 'geist-cyrillic.woff2', 'noto-sans-georgian.woff2', 'orbitron-variable.woff2', 'OFL.txt']) {
+    copyFileSync(join(ROOT, 'agent/internal/api/web/fonts', name), join(fonts, name));
+  }
+  // Some browsers only ship region names for the OS language, so the names of the countries
+  // travel with the numbers. They come from the source and never from this computer's Node:
+  // its versions differ in a few names, and the stores' files must equal every later build.
+  const regional = join(out, 'data', 'emergency.json');
+  const emergency = readJSON(regional);
+  for (const lang of ['en', 'ka', 'ru']) {
+    const without = Object.keys(emergency.numbers).filter((c) => !emergency.labels?.[lang]?.[c]);
+    if (without.length) fail(`shared/emergency.json: no ${lang} name for ${without.join(' ')}: run tools/update-emergency.mjs`);
+  }
+  writeJSON(regional, emergency);
   // Licences and attributions of the lists and datasets ship inside every build and zip.
   const notices = join(ROOT, 'THIRD-PARTY-NOTICES.txt');
   if (!existsSync(notices)) fail('missing THIRD-PARTY-NOTICES.txt');

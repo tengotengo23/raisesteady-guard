@@ -194,9 +194,9 @@ func TestSetupNewsCheckbox(t *testing.T) {
 		r.s.News = f
 		b := newBrowser(t, r)
 		page := b.send("GET", "/parent", nil, "").Body.String()
-		box := `<input type="checkbox" name="news" value="on" checked> <span>News from RaiseSteady on the parent page (reads a small file from raisesteady.com when the page opens)</span>`
+		box := `<input type="checkbox" name="news" value="on"> <span>News from RaiseSteady on the parent page (reads a small file from raisesteady.com when the page opens)</span>`
 		if !strings.Contains(page, box) {
-			t.Fatal("setup page lacks the ticked news checkbox")
+			t.Fatal("news must be opt-in on a new installation")
 		}
 		if strings.Index(page, `name="dns"`) > strings.Index(page, `name="news"`) {
 			t.Error("news checkbox is not after the family DNS filter")

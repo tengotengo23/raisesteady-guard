@@ -154,13 +154,46 @@ jobs:
           if ($r.StatusCode -ne 200 -or $r.Headers['Access-Control-Allow-Origin'] -ne "chrome-extension://$cid") { throw "extension origin: $($r.StatusCode)" }
           $p = Invoke-WebRequest "$env:KG_URL/parent" -SkipHttpErrorCheck
           if ($p.StatusCode -ne 200 -or $p.Content -notmatch 'Parent settings') { throw "parent page: $($p.StatusCode)" }
-          $out = & "$env:KG_DIR\raisesteady-guard-agent.exe" status | Out-String
+          # While the service runs, the command sends people to the parent page.
+          $out = & "$env:KG_DIR\raisesteady-guard-agent.exe" status 2>&1 | Out-String
+          if ($LASTEXITCODE -eq 0 -or $out -notmatch 'Use the parent page while the Guard service is running') { throw "status beside the running service: exit $LASTEXITCODE" }
           if ($out -match $tok) { throw "status prints a token" }
-          if (($out | ConvertFrom-Json).installed -ne $true) { throw "status: $out" }
+          # With the service stopped it answers, and shows no token.
+          Stop-Service RaiseSteadyGuard
+          $out = & "$env:KG_DIR\raisesteady-guard-agent.exe" status | Out-String
+          $code = $LASTEXITCODE
+          Start-Service RaiseSteadyGuard
+          if ($out -match $tok) { throw "status prints a token" }
+          if ($code -ne 0 -or ($out | ConvertFrom-Json).installed -ne $true) { throw "status: $out" }
+          for ($i = 0; $i -lt 30; $i++) {
+            if ((Test-NetConnection 127.0.0.1 -Port 47615 -WarningAction SilentlyContinue).TcpTestSucceeded) { break }
+            Start-Sleep 1
+          }
           & "$env:KG_DIR\raisesteady-guard-agent.exe" list-accounts
           if ($LASTEXITCODE -ne 0) { throw "list-accounts failed" }
           if (-not (Test-Path "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\RaiseSteady Guard\*.url")) { throw "Parent settings shortcut missing" }
           if (-not (Test-Path "$env:KG_DIR\THIRD-PARTY-NOTICES.txt")) { throw "licence notices not shipped" }
+
+      # The service asks Windows who is at the computer before it lets a parent in, so the unit
+      # tests cannot stand in for this one (0.9.0 refused every right PIN here until it was tried).
+      - name: The parent signs in and out on the page of the installed service
+        run: |
+          $jar = Join-Path $env:RUNNER_TEMP 'kg-parent.txt'
+          function Send($path, $data) { curl.exe -s -m 20 -o NUL -w '%{http_code} %{redirect_url}' -b $jar -c $jar -H "Origin: $env:KG_URL" -d $data "$env:KG_URL$path" }
+          function Page { curl.exe -s -m 20 -b $jar "$env:KG_URL/parent?lang=en" | Out-String }
+          $r = Send '/parent/login' 'lang=en&pin=9999'
+          if ($r -notmatch '^303 .*err=wrong_pin') { throw "a wrong PIN got: $r" }
+          if ((Page) -match 'action="/parent/logout"') { throw "a wrong PIN opened the settings" }
+          $r = Send '/parent/login' "lang=en&pin=$env:KG_PIN_TEST"
+          if ($r -notmatch '^303 ' -or $r -match 'err=') { throw "the right PIN got: $r" }
+          $page = Page
+          if ($page -notmatch 'action="/parent/logout"') { throw "the settings did not open" }
+          if ($page -notmatch 'name="csrf" value="([0-9a-f]+)"') { throw "the page has no form key" }
+          $r = Send '/parent/logout' "lang=en&csrf=$($Matches[1])"
+          if ($r -notmatch '^303 ' -or $r -match 'err=') { throw "signing out got: $r" }
+          if ((Page) -match 'action="/parent/logout"') { throw "still signed in after signing out" }
+          Remove-Item -LiteralPath $jar
+          Write-Output "the parent signed in and out"
 
       # P2-159: the Mozilla-signed add-on ships next to the agent and Firefox installs it by itself.
       - name: Firefox installs the signed add-on from the install folder

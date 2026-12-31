@@ -3,14 +3,15 @@
   "ytAfter": "What could you explore next?",
   "gridLabel": "Videos picked for you",
   "cardLabel": "{title}, from {channel}",
-  "gridEmpty": "New videos are on their way. Please look again a little later.",
+  "gridEmpty": "There are no videos to show right now.",
+  "gridLesson": "Try a lesson",
   "gridOffline": "The videos need the internet. They'll come back when you're online.",
   "gridSaved": "Showing saved videos.",
   "ytSearchLabel": "Search YouTube",
   "ytSearchPlaceholder": "Search for a video",
   "ytSearchBtn": "Search",
   "ytCuratedNote": "Search shows videos only from the channels picked for your age.",
-  "ytCuratedNone": "No videos from the picked channels match this search. Try another word.",
+  "ytCuratedNone": "None of these results are on your list yet. Try another word or choose a video together.",
   "ytVideosTitle": "Videos for you",
   "ytVideosFrom": "Explore how things work, make something or try a new idea.",
   "ytCommentsOff": "Comments are switched off.",
@@ -20,5 +21,8 @@
   "socSearchLabel": "Search {site}",
   "socSearchPlaceholder": "What are you looking for?",
   "socSearchBtn": "Search",
-  "socNoSearch": "Use the site's own search or menu to find what you came for."
+  "socNoSearch": "Use the site's own search or menu to find what you came for.",
+  "ytChannelFallback": "Search or pick a place to continue:",
+  "ytChannelVideos": "Videos on this channel",
+  "ytHome": "YouTube home"
 }

@@ -42,7 +42,11 @@ func dataDir() string {
 	return filepath.Join(base, "RaiseSteadyGuard")
 }
 
+func lastInput(io.Writer) int { return winsys.LastInput() }
+
 const adminHint = "Please run this as an administrator."
+
+const canResetPin = false
 
 func checkAccounts(s string) (string, error) { return s, nil }
 

@@ -40,7 +40,7 @@ export function setupAudio(t) {
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
-    audio.hidden = $('bookRemove').hidden = true;
+    audio.hidden = $('bookRemove').hidden = $('bookStart').hidden = true;
     if (url) URL.revokeObjectURL(url);
     url = null;
     form.reset();
@@ -64,10 +64,17 @@ export function setupAudio(t) {
   audio.addEventListener('loadedmetadata', () => {
     try {
       const pos = JSON.parse(localStorage.getItem('guard.book.position'));
-      if (book && pos?.id === book.id && pos.at > 0 && pos.at < audio.duration) audio.currentTime = pos.at;
+      if (book && pos?.id === book.id && pos.at > 0 && pos.at < audio.duration) { audio.currentTime = pos.at; $('bookStart').hidden = false; } // resumed: offer the start
     } catch {}
   });
-  audio.addEventListener('error', () => { if (book) status.textContent = t('bookError'); });
+  $('bookStart').addEventListener('click', () => { audio.currentTime = 0; $('bookStart').hidden = true; remember(); audio.focus(); });
+  audio.addEventListener('error', () => {
+    if (!book || !audio.getAttribute('src')) return;
+    audio.pause();
+    audio.hidden = $('bookStart').hidden = true;
+    $('bookAdmin').open = true;
+    status.textContent = t('bookError');
+  });
   audio.addEventListener('pause',remember);
   audio.addEventListener('ended',remember);
   audio.addEventListener('timeupdate', () => {

@@ -118,6 +118,16 @@ export function parse(wiki) {
   return { numbers: Object.fromEntries(Object.entries(out).sort()), missing };
 }
 
+// The names of the countries as this Node knows them, for browsers without them and for builds that are
+// the same on every computer.
+function labels(numbers) {
+  return Object.fromEntries(['en', 'ka', 'ru'].map((lang) => {
+    if (!Intl.DisplayNames.supportedLocalesOf([lang]).length) throw new Error(`region names need full ICU: ${lang}`);
+    const names = new Intl.DisplayNames([lang], { type: 'region' });
+    return [lang, Object.fromEntries(Object.keys(numbers).map((c) => [c, names.of(c)]))];
+  }));
+}
+
 async function main() {
   const i = process.argv.indexOf('--from');
   const wiki = i > 0 ? fs.readFileSync(process.argv[i + 1], 'utf8')
@@ -134,9 +144,10 @@ async function main() {
     note: 'One string: one number for every service. Array: police, ambulance, fire.',
     numbers,
     zones: zones(fs.readFileSync(ZONE_TAB, 'utf8'), numbers),
+    labels: labels(numbers),
   };
   if (doc.zones['Asia/Tbilisi'] !== 'GE' || doc.zones['America/New_York'] !== 'US' || Object.keys(doc.zones).length < 300) throw new Error('zone.tab did not parse');
-  fs.writeFileSync(OUT, JSON.stringify(doc, null, 0).replace(/,"numbers":/, ',\n"numbers":').replace(/,"zones":/, ',\n"zones":') + '\n');
+  fs.writeFileSync(OUT, JSON.stringify(doc, null, 0).replace(/,"numbers":/, ',\n"numbers":').replace(/,"zones":/, ',\n"zones":').replace(/,"labels":/, ',\n"labels":') + '\n');
   console.log(`${n} countries -> ${path.relative(ROOT, OUT)}; one number: ${Object.values(numbers).filter((v) => typeof v === 'string').length}; left out (no ISO code): ${missing.join(', ') || 'none'}`);
 }
 

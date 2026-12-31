@@ -7,6 +7,7 @@ package main
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -119,6 +120,31 @@ var setupText = map[string]map[string]string{
 		"ka": "დაყენება ვერ დასრულდა: %v",
 		"ru": "Установка не завершилась: %v",
 	},
+	"resetText": {
+		"en": "This sets a new parent PIN. All other settings stay as they are.",
+		"ka": "ასე დააყენებთ მშობლის ახალ PIN-კოდს. სხვა პარამეტრები არ შეიცვლება.",
+		"ru": "Так задаётся новый PIN-код родителя. Остальные настройки не изменятся.",
+	},
+	"resetDone": {
+		"en": "The new PIN works now on the parent page: http://127.0.0.1:%d/parent",
+		"ka": "ახალი PIN-კოდი უკვე მოქმედებს მშობლის გვერდზე: http://127.0.0.1:%d/parent",
+		"ru": "Новый PIN-код уже действует на странице для родителей: http://127.0.0.1:%d/parent",
+	},
+	"resetStopped": {
+		"en": "Stopped. The PIN was not changed.",
+		"ka": "შეჩერდა. PIN-კოდი არ შეცვლილა.",
+		"ru": "Остановлено. PIN-код не изменён.",
+	},
+	"resetNone": {
+		"en": "There is no PIN yet. Finish the setup first: http://127.0.0.1:%d/parent",
+		"ka": "PIN-კოდი ჯერ არ არის. ჯერ დაასრულეთ დაყენება: http://127.0.0.1:%d/parent",
+		"ru": "PIN-кода ещё нет. Сначала завершите настройку: http://127.0.0.1:%d/parent",
+	},
+	"forgot": {
+		"en": "Forgot the PIN? An administrator of this computer can set a new one: sudo raisesteady-guard reset-pin",
+		"ka": "დაგავიწყდათ PIN-კოდი? ამ კომპიუტერის ადმინისტრატორს შეუძლია ახლის დაყენება: sudo raisesteady-guard reset-pin",
+		"ru": "Забыли PIN-код? Администратор этого компьютера может задать новый: sudo raisesteady-guard reset-pin",
+	},
 	"needFlags": {
 		"en": "No terminal to ask in: give --yes --band ID --pin-env NAME [--family-dns on|off].",
 		"ka": "No terminal to ask in: give --yes --band ID --pin-env NAME [--family-dns on|off].",
@@ -168,6 +194,24 @@ func (s *setupIO) askSecret(prompt string) (string, error) {
 	return strings.TrimSpace(v), err
 }
 
+// newPin asks for a new PIN until the same good one is typed twice.
+func (s *setupIO) newPin() (string, error) {
+	for {
+		p1, err := s.askSecret(st(s.lang, "pin"))
+		if err != nil {
+			return "", err
+		}
+		p2, err := s.askSecret(st(s.lang, "pin2"))
+		if err != nil {
+			return "", err
+		}
+		if p1 == p2 && core.ValidPin(p1) {
+			return p1, nil
+		}
+		fmt.Fprintln(s.out, st(s.lang, "pinBad"))
+	}
+}
+
 type setupFlags struct {
 	yes       bool
 	band      string
@@ -179,18 +223,28 @@ type setupFlags struct {
 	xpiFromFile bool
 }
 
+// setupRefused: the service runs, but its settings cannot be read. It still
+// holds them, so a new setup must not take their place. A setup that waits is
+// finished here as well (agent.Install stops the service first), and a finished
+// one only names the parent page.
+func setupRefused(svcs agent.Services, paths agent.Paths) bool {
+	_, _, err := core.LoadKept[core.Config](paths.Config)
+	return err != nil && svcs.Running()
+}
+
 // runSetup asks the questions and installs (all accounts mode).
 func runSetup(sio *setupIO, f setupFlags, sys agent.System, svcs agent.Services, data *core.Data, paths agent.Paths) int {
 	l := sio.lang
 	out := sio.out
 	// A package install that still waits for its first-run setup can be
 	// finished here as well as on the parent page.
-	if cfg := (core.Config{}); core.LoadJSON(paths.Config, &cfg) == nil && !cfg.SetupPending {
+	if cfg, _, err := core.LoadKept[core.Config](paths.Config); err == nil && !cfg.SetupPending {
 		port := cfg.Port
 		if port == 0 {
 			port = core.DefaultPort
 		}
 		fmt.Fprintf(out, st(l, "already")+"\n", port)
+		fmt.Fprintln(out, st(l, "forgot"))
 		return exitOK
 	}
 	interactive := !f.yes
@@ -257,23 +311,12 @@ func runSetup(sio *setupIO, f setupFlags, sys agent.System, svcs agent.Services,
 	pin := f.pin
 	if pin == "" && interactive {
 		fmt.Fprintln(out, st(l, "pinHint"))
-		for pin == "" {
-			p1, err := sio.askSecret(st(l, "pin"))
-			if err != nil {
-				fmt.Fprintln(out, st(l, "stopped"))
-				return exitError
-			}
-			p2, err := sio.askSecret(st(l, "pin2"))
-			if err != nil {
-				fmt.Fprintln(out, st(l, "stopped"))
-				return exitError
-			}
-			if p1 != p2 || !core.ValidPin(p1) {
-				fmt.Fprintln(out, st(l, "pinBad"))
-				continue
-			}
-			pin = p1
+		p, err := sio.newPin()
+		if err != nil {
+			fmt.Fprintln(out, st(l, "stopped"))
+			return exitError
 		}
+		pin = p
 		fmt.Fprintln(out)
 	}
 	dns := f.familyDNS
@@ -315,6 +358,37 @@ func runSetup(sio *setupIO, f setupFlags, sys agent.System, svcs agent.Services,
 		return exitError
 	}
 	fmt.Fprintf(out, "\n"+st(l, "done")+"\n", port)
+	return exitOK
+}
+
+// runResetPin gives a parent who forgot the PIN a new one. The caller has made
+// sure that an administrator runs it.
+func runResetPin(sio *setupIO, pin string, svcs agent.Services, paths agent.Paths, stderr io.Writer) int {
+	l, out := sio.lang, sio.out
+	cfg, _, err := core.LoadKept[core.Config](paths.Config)
+	port := cfg.Port
+	if port == 0 {
+		port = core.DefaultPort
+	}
+	if errors.Is(err, os.ErrNotExist) || err == nil && cfg.SetupPending {
+		fmt.Fprintf(out, st(l, "resetNone")+"\n", port)
+		return exitError
+	}
+	if pin == "" {
+		if !sio.isTerm {
+			fmt.Fprintln(stderr, "No terminal to ask in: give --pin-env NAME.")
+			return exitUsage
+		}
+		fmt.Fprintln(out, st(l, "resetText"))
+		if pin, err = sio.newPin(); err != nil {
+			fmt.Fprintln(out, st(l, "resetStopped"))
+			return exitError
+		}
+	}
+	if err := agent.ResetPin(svcs, paths, pin); err != nil {
+		return codeFor(err, stderr)
+	}
+	fmt.Fprintf(out, st(l, "resetDone")+"\n", port)
 	return exitOK
 }
 

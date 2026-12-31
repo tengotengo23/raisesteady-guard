@@ -12,6 +12,7 @@ func TestVideoRequestSingleAccountAndExpiry(t *testing.T) {
 	r := newRig(t)
 	const one = "A0bc-def_G1"
 	const two = "A0bc-def_G2"
+	const three = "A0bc-def_G3"
 	send := func(id string) {
 		t.Helper()
 		w := r.do(req{method: "POST", path: "/v1/request", token: tokA, body: `{"kind":"video","videoId":"` + id + `","note":"for school"}`})
@@ -82,7 +83,12 @@ func TestVideoRequestSingleAccountAndExpiry(t *testing.T) {
 	if !strings.Contains(answer("0", one, "revoke-video"), "ok=req_done") || state(tokA).VideoPass != nil {
 		t.Fatal("revoke failed")
 	}
-	send(one)
+	// P2-418: "End video permission" holds until tomorrow, so the same video cannot be asked for again today;
+	// the second grant uses another video. (Before P2-418 this asked for one again and granted it.)
+	if w := r.do(req{method: "POST", path: "/v1/request", token: tokA, body: `{"kind":"video","videoId":"` + one + `"}`}); !strings.Contains(w.Body.String(), `"refused":"revoked"`) || len(r.s.Store.Requests(kidA)) != 0 {
+		t.Fatalf("a revoked video came back the same day: %s", w.Body)
+	}
+	send(three)
 	if !strings.Contains(answer("0", r.s.Store.Requests(kidA)[0].ID, "video15"), "ok=req_done") {
 		t.Fatal("second grant failed")
 	}
@@ -107,6 +113,12 @@ func TestVideoPINAndRevocation(t *testing.T) {
 	}
 	if grant("2468") != http.StatusOK || r.s.videoPasses.active(acct, r.now) == nil {
 		t.Fatal("correct PIN grant failed")
+	}
+	// A browser that asked just before the approval, and is answered after it, must not take the pass away.
+	for _, early := range []time.Duration{time.Millisecond, 5 * time.Second} {
+		if p := r.s.videoPasses.active(acct, r.now.Add(-early)); p == nil || p.RemainingMS != videoDuration.Milliseconds() || r.s.videoPasses.active(acct, r.now) == nil {
+			t.Fatalf("a request from %v before the approval ended the pass", early)
+		}
 	}
 	if r.s.videoPasses.active(acct, r.now.Add(-time.Hour)) != nil || r.s.videoPasses.active(acct, r.now) != nil {
 		t.Fatal("clock rollback revived grant")

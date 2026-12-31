@@ -46,6 +46,7 @@ func (p *videoPasses) active(a core.Account, now time.Time) *videoPass {
 	if !ok {
 		return nil
 	}
+	now = notBefore(now, v.issued)
 	// A suspend can advance wall time while elapsed time stands still.
 	v.RemainingMS = min(v.Until-now.UnixMilli(), (videoDuration - now.Sub(v.issued)).Milliseconds())
 	if v.token != a.Token || now.Before(v.issued) || now.UnixMilli() < v.issued.UnixMilli() || v.RemainingMS <= 0 {

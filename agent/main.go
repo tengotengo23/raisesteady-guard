@@ -23,6 +23,7 @@ import (
 
 	"raisesteady-guard/agent/internal/agent"
 	"raisesteady-guard/agent/internal/core"
+	"raisesteady-guard/agent/internal/policy"
 	"raisesteady-guard/agent/internal/update"
 )
 
@@ -57,6 +58,14 @@ const usage = `raisesteady-guard: the Windows and Linux service of ` + core.AppN
   package-remove                  Linux: what the package manager runs on removal (root, no PIN)
   open-page [--wait] [--login]    Linux: open the parent page in your browser (the app menu does this)
   guard-list                      what the browser guard sees now and what it would close (administrators)
+  policy-check [(--keep|--remove|--undo) --seen ID]
+                                  Linux: settings of unknown origin that wait for an administrator (stop
+                                  the service first); without a choice it lists them
+  reset-pin [--pin-env NAME]
+                                  Linux: a new parent PIN when the old one is forgotten (administrators);
+                                  accounts and settings stay
+  last-input                      Windows: when the keyboard or mouse was last used in this session, as the
+                                  exit code (the service asks this while Together or Parent is on)
   version
 
 Exit codes: 0 ok, 1 error, 2 usage, 3 wrong PIN, 4 PIN locked, 5 needs an administrator.
@@ -105,6 +114,21 @@ func readPin(fs *flag.FlagSet, pin, pinEnv *string) (string, error) {
 	return p, nil
 }
 
+// removed reports a removal: what was undone, what stays and why, and after a
+// failure what stood in the way.
+func removed(res policy.Result, err error, stdout, stderr io.Writer) int {
+	if err == nil {
+		fmt.Fprintf(stdout, "Removed. %d policy values removed or put back.\n", res.Removed)
+	}
+	for _, e := range res.Errors {
+		fmt.Fprintln(stderr, "  "+e)
+	}
+	for _, n := range res.Notes {
+		fmt.Fprintln(stdout, "  "+n)
+	}
+	return codeFor(err, stderr)
+}
+
 func codeFor(err error, stderr io.Writer) int {
 	switch {
 	case err == nil:
@@ -143,8 +167,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 	wait := fs.Bool("wait", false, "open-page: wait until the service answers")
 	login := fs.Bool("login", false, "open-page: at sign-in, only while the first-run setup waits")
 	all := fs.Bool("all", false, "guard-list: every process, not only browsers")
+	keep := fs.Bool("keep", false, "retain the reviewed policy")
+	remove := fs.Bool("remove", false, "remove the reviewed setting when no longer required")
+	undo := fs.Bool("undo", false, "restore a reviewed setting")
+	seen := fs.String("seen", "", "review identifier printed by policy-check")
 	if err := fs.Parse(rest); err != nil {
 		return exitUsage
+	}
+	if cmd == "reset-pin" {
+		// Arguments can be recorded in process listings, shell history and system logs.
+		unexpected := fs.NArg() != 0
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name != "pin-env" || *pinEnv == "" {
+				unexpected = true
+			}
+		})
+		if unexpected {
+			fmt.Fprintln(stderr, "Use reset-pin at a terminal or supply --pin-env NAME.")
+			return exitUsage
+		}
 	}
 	switch cmd {
 	case "help", "-h", "--help":
@@ -153,6 +194,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "version":
 		fmt.Fprintln(stdout, core.AppName, version)
 		return exitOK
+	case "last-input":
+		return lastInput(stderr)
 	}
 	if !supported() {
 		fmt.Fprintln(stderr, "This command works on Windows and Linux only.")
@@ -236,6 +279,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if !needAdmin() {
 			return exitNotAdmin
 		}
+		if setupRefused(svcs, paths) {
+			fmt.Fprintln(stderr, "Use the parent page while the Guard service is running.")
+			return exitError
+		}
 		f := setupFlags{yes: *yes, band: *band, port: *port, xpi: *xpi, xpiFromFile: xpiFromFile}
 		fs.Visit(func(fl *flag.Flag) {
 			if fl.Name == "family-dns" {
@@ -261,6 +308,33 @@ func run(args []string, stdout, stderr io.Writer) int {
 		code := runSetup(sio, f, sys, svcs, data, paths)
 		if code == exitOK {
 			(&logger{path: paths.Log}).logf("setup %s done", version)
+		}
+		return code
+	case "reset-pin":
+		// Linux only: an administrator can remove Guard there without the PIN
+		// anyway. On Windows the PIN also holds against an administrator, because
+		// a child may have such an account.
+		if !canResetPin {
+			fmt.Fprintln(stderr, "This command works on Linux only.")
+			return exitError
+		}
+		if !needAdmin() {
+			return exitNotAdmin
+		}
+		given := ""
+		if *pinEnv != "" {
+			p, err := readPin(fs, pin, pinEnv)
+			if err != nil {
+				fmt.Fprintln(stderr, err)
+				return exitUsage
+			}
+			given = p
+		}
+		sio := newSetupIO(stdout)
+		sio.lang = langFromEnv()
+		code := runResetPin(sio, given, svcs, paths, stderr)
+		if code == exitOK {
+			(&logger{path: paths.Log}).logf("an administrator set a new parent PIN (reset-pin)")
 		}
 		return code
 	case "guard-list":
@@ -332,7 +406,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			// opens in the browser of the person at the screen.
 			n := openForDesktopUsers(sys, exe)
 			lg.logf("parent page opened for %d signed-in person(s)", n)
-			fmt.Fprintln(stdout, "RaiseSteady Guard is installed and protects the browsers. Finish the setup on the parent page: RaiseSteady Guard in the app menu.")
+			fmt.Fprintln(stdout, "RaiseSteady Guard is installed. Protection starts after setup. Open RaiseSteady Guard in the app menu to finish.")
 		}
 		return exitOK
 	case "open-page":
@@ -342,37 +416,71 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return exitNotAdmin
 		}
 		res, err := agent.PackageRemove(sys, svcs, data, paths, nil)
-		if err == nil {
-			fmt.Fprintf(stdout, "Removed. %d policy values removed or put back.\n", res.Removed)
-		}
-		return codeFor(err, stderr)
+		return removed(res, err, stdout, stderr)
 	case "uninstall":
 		if !needAdmin() {
 			return exitNotAdmin
 		}
 		p, err := readPin(fs, pin, pinEnv)
-		if err != nil {
+		if err != nil && !agent.NoPin(paths) {
 			fmt.Fprintln(stderr, err)
 			return exitUsage
 		}
 		res, err := agent.Uninstall(sys, svcs, data, paths, p, nil)
-		if err == nil {
-			fmt.Fprintf(stdout, "Removed. %d policy values removed or put back.\n", res.Removed)
-		}
-		return codeFor(err, stderr)
+		return removed(res, err, stdout, stderr)
 	case "verify-pin":
 		if !needAdmin() {
 			return exitNotAdmin
 		}
 		p, err := readPin(fs, pin, pinEnv)
-		if err != nil {
+		if err != nil && !agent.NoPin(paths) {
 			fmt.Fprintln(stderr, err)
 			return exitWrongPin
 		}
 		return codeFor(agent.VerifyPin(paths, p, nil), stderr)
+	case "policy-check":
+		if !needAdmin() {
+			return exitNotAdmin
+		}
+		if svcs.Running() {
+			fmt.Fprintln(stderr, "Stop the Guard service first. Start it again after the review.")
+			return exitError
+		}
+		a, e := agent.Load(sys, data, paths, nil)
+		if e != nil {
+			return codeFor(e, stderr)
+		}
+		actions := []string{}
+		if *keep {
+			actions = append(actions, policy.Keep)
+		}
+		if *remove {
+			actions = append(actions, policy.Remove)
+		}
+		if *undo {
+			actions = append(actions, policy.Undo)
+		}
+		if fs.NArg() != 0 || len(actions) > 1 || (*seen == "") != (len(actions) == 0) {
+			return exitUsage
+		}
+		if len(actions) == 1 {
+			return codeFor(a.DecidePolicy(actions[0], *seen), stderr)
+		}
+		for _, row := range a.ReviewPolicies() {
+			flag := "--keep or --remove"
+			if row.Undo {
+				flag = "--undo"
+			}
+			fmt.Fprintf(stdout, "%s %s\n%s with --seen %s\n", row.Path, row.Value, flag, row.Seen)
+		}
+		return exitOK
 	case "apply-once":
 		if !needAdmin() {
 			return exitNotAdmin
+		}
+		if svcs.Running() {
+			fmt.Fprintln(stderr, "Use the parent page while the Guard service is running.")
+			return exitError
 		}
 		a, err := agent.Load(sys, data, paths, nil)
 		if err != nil {
@@ -388,6 +496,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		if !needAdmin() {
 			return exitNotAdmin
 		}
+		if svcs.Running() {
+			fmt.Fprintln(stderr, "Use the parent page while the Guard service is running.")
+			return exitError
+		}
 		b, _ := json.MarshalIndent(agent.GetStatus(sys, svcs, data, paths, nil), "", "  ")
 		fmt.Fprintln(stdout, string(b))
 		return exitOK
@@ -398,9 +510,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		if *ini != "" {
 			// On an update the installer ticks the accounts already protected.
-			var cfg core.Config
 			protected, mode := map[string]bool{}, ""
-			if core.LoadJSON(paths.Config, &cfg) == nil {
+			if cfg, _, err := core.LoadKept[core.Config](paths.Config); err == nil {
 				mode = cfg.Mode
 				for _, a := range cfg.Accounts {
 					protected[strings.ToUpper(a.SID)] = true
@@ -502,14 +613,7 @@ func serve(ctx context.Context, logon <-chan string, sys agent.System, data *cor
 	go upd.Run(ctx)
 	hs := a.Server()
 	hs.Update = upd.Status
-	srv := &http.Server{
-		Handler:           hs.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-		MaxHeaderBytes:    16 << 10,
-	}
+	srv := hs.HTTPServer()
 	go func() {
 		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			lg.logf("server: %v", err)

@@ -10,7 +10,19 @@ export async function ask(type, data = {}) {
 }
 
 /** Status from the background; retries briefly while the service worker starts. */
-export async function getStatus() {
+export async function getStatus(timeoutMs) {
+  if (!timeoutMs) return readStatus();
+  // A sleeping background can leave a message pending indefinitely. Keep a
+  // finite wait for each page, without starting another request on timeout.
+  let timeout;
+  try {
+    return await Promise.race([readStatus(), new Promise(resolve => {
+      timeout = setTimeout(() => resolve(null), timeoutMs);
+    })]);
+  } finally { clearTimeout(timeout); }
+}
+
+async function readStatus() {
   for (let i = 0; i < 6; i++) {
     const s = await ask('status');
     if (s && s.config) return s;

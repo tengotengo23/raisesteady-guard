@@ -46,11 +46,15 @@
   // Topic filter (P2-161): the switch and the word list come from storage.local (kg.topics, written by the
   // background). Only the title, og: tags, description, keywords, h1-h2 and the address path are read.
   let topics = null, topicsAllow = [], helplines = [];
+  function applyTopics(t) {
+    if (!t) return;
+    if (Array.isArray(t.helplines)) helplines = t.helplines.map(d => String(d).toLowerCase());
+    topicsAllow = Array.isArray(t.allow) ? t.allow : [];
+    topics = t.on && t.data && globalThis.KGTopics ? globalThis.KGTopics.create(t.data, { cats: t.cats }) : null;
+  }
   const topicsReady = (async () => {
     try {
-      const t = (await api.storage.local.get('kg.topics'))['kg.topics'];
-      if (t && Array.isArray(t.helplines)) helplines = t.helplines.map((d) => String(d).toLowerCase());
-      if (t && t.on && t.data && globalThis.KGTopics) { topics = globalThis.KGTopics.create(t.data, { cats: t.cats }); topicsAllow = Array.isArray(t.allow) ? t.allow : []; }
+      applyTopics((await api.storage.local.get('kg.topics'))['kg.topics']);
     } catch { /* storage unavailable: no topic check */ }
   })();
   // Helplines are never flagged, by the adult-content check either (P2-161).
@@ -76,11 +80,16 @@
   function check() {
     if (flagged || !globalThis.KGClassify) return;
     if (isHelpline(location.hostname.toLowerCase().replace(/^www\./, ''))) return;
-    let res;
-    try { res = globalThis.KGClassify.classify(collect()); } catch { return; }
+    let res, bet;
+    try { const page = collect(); res = globalThis.KGClassify.classify(page); bet = !res.block && globalThis.KGClassify.gambling(page); } catch { return; }
     if (res.block) {
       hide();
       send({ type: 'kg:core:page-flag', reason: 'content', why: res.reason, score: res.score }).then((r) => { if (r && r.ok === false) unhide(); });
+      return;
+    }
+    if (bet && bet.block) {
+      hide();
+      send({ type: 'kg:core:page-flag', reason: 'gambling' }).then((r) => { if (r && r.ok === false) unhide(); });
       return;
     }
     if (!topics) return;
@@ -93,6 +102,16 @@
     send({ type: 'kg:core:page-flag', reason: 'topic', why: t.why, kind: t.kind }).then((r) => { if (r && r.ok === false) unhide(); }); // the background said no
   }
   if (isTop && /^https?:$/.test(location.protocol)) {
+    // Re-evaluate open documents after a parent changes the filters. Wait
+    // for the initial read so it cannot overwrite a more recent change.
+    api.storage?.onChanged?.addListener((changes, area) => {
+      const update = changes['kg.topics']?.newValue;
+      if (area !== 'local' || !update) return;
+      topicsReady.then(() => {
+        applyTopics(update);
+        if (document.readyState !== 'loading') check();
+      });
+    });
     const start = () => { topicsReady.then(() => { check(); setTimeout(check, 3000); }); };
     // Single-page sites change the address and title without a reload: look again (P2-161).
     let lastHref = location.href;

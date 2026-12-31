@@ -31,12 +31,26 @@ test('the data: over 200 countries, the main numbers, EU and EEA on 112, no reti
   for (const v of Object.values(N)) for (const n of [].concat(v)) assert.match(n, /^[0-9]{0,6}$/);
 });
 
+test('the names of the countries come from the source, so every computer builds the same extension', () => {
+  const letters = { en: /^\p{Lu}/u, ka: /[\u10d0-\u10ff]/, ru: /[\u0400-\u04ff]/ };
+  assert.deepEqual(Object.keys(data.labels), Object.keys(letters));
+  for (const [lang, letter] of Object.entries(letters)) {
+    assert.deepEqual(Object.keys(data.labels[lang]), Object.keys(N), lang);
+    for (const [c, name] of Object.entries(data.labels[lang])) assert.ok(name !== c && letter.test(name), `${lang} ${c}: ${name}`);
+  }
+  assert.deepEqual(['en', 'ka', 'ru'].map((lang) => data.labels[lang].GE), ['Georgia', 'საქართველო', 'Грузия']);
+  // Node's own names differ from one version to the next: the build may not ask for them.
+  assert.doesNotMatch(read('tools/build-ext.mjs'), /\bIntl\b|localeCompare|toLocale/);
+  assert.equal(read('ext/data/emergency.json'), read('shared/emergency.json'), 'run tools/build-ext.mjs');
+});
+
 test('the time zone comes first, then the browser region, then the region of the language', () => {
   assert.equal(browserRegion(['en-US', 'en'], N, 'Asia/Tbilisi', data.zones), 'GE', 'an en-US browser in Georgia');
   assert.equal(browserRegion(['en-US'], N, 'Etc/UTC', data.zones), 'US', 'no country for the zone: the language region');
   assert.equal(browserRegion(['en-US'], N, 'toString', data.zones), 'US', 'no prototype keys');
   assert.equal(browserRegion(['en-GB', 'en'], N), 'GB');
-  assert.equal(browserRegion(['ka'], N), 'GE');
+  assert.equal(browserRegion(['ka'], N), '', 'never infer a country from a language alone');
+  assert.equal(browserRegion(['ka-GE'], N), 'GE', 'keep explicitly named regions');
   assert.equal(browserRegion(['ru-RU'], N), 'RU');
   assert.equal(browserRegion(['en-US'], N), 'US');
   assert.equal(browserRegion(['fr', 'de-DE'], N), 'DE', 'a later tag with a region beats a bare first language');
@@ -48,7 +62,8 @@ test('the sentence: one number, or the services grouped by number; no helpline w
   assert.equal(emergencyLine(t, '112'), 'In an emergency, call 112 from a phone.');
   assert.equal(emergencyLine(t, N.JP), 'In an emergency, call from a phone: police 110, ambulance and fire 119.');
   assert.equal(emergencyLine(t, N.CN), 'In an emergency, call from a phone: police 110, ambulance 120, fire 119.');
-  assert.equal(emergencyLine(t, undefined), 'In an emergency, call 112 from a phone.');
+  // No country was resolved. Keep the same guidance as the country picker.
+  assert.equal(emergencyLine(t, undefined), t('sosLocal'));
   assert.equal(emergencyLine(tFor('ka'), '112'), 'საგანგებო შემთხვევაში ტელეფონით დარეკე 112-ზე.');
   assert.equal(emergencyLine(tFor('ru'), N.JP), 'В экстренном случае позвони с телефона: полиция 110, скорая и пожарные 119.');
   for (const lang of ['en', 'ka', 'ru']) {

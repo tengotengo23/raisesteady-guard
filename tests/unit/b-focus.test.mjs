@@ -6,7 +6,23 @@ import vm from 'node:vm';
 
 const ctx = vm.createContext({});
 vm.runInContext(readFileSync(new URL('../../ext/content/focus-youtube.js', import.meta.url), 'utf8'), ctx); // no document: pure part only
-const { pageKind, channelKey, curatedVerdict } = ctx.__kgFocusYt;
+const { pageKind, channelKey, curatedVerdict, shortsTarget, singleWatchVid } = ctx.__kgFocusYt;
+
+test('shortsTarget separates direct clips from channel Shorts tabs', () => {
+  const plain = (x) => (x ? { ...x } : x);
+  assert.deepEqual(plain(shortsTarget(new URL('https://www.youtube.com/shorts/abcdefghijk'))), { kind: 'video' });
+  assert.deepEqual(plain(shortsTarget(new URL('https://www.youtube.com/@SesameStreet/shorts'))), { kind: 'tab', url: '/@SesameStreet/videos' });
+  assert.deepEqual(plain(shortsTarget(new URL('https://www.youtube.com/@SesameStreet/Shorts/'))), { kind: 'tab', url: '/@SesameStreet/videos' });
+  assert.deepEqual(plain(shortsTarget(new URL('https://www.youtube.com/channel/UCoookXUzPciGrEZEXmh4Jjg/shorts'))), { kind: 'tab', url: '/channel/UCoookXUzPciGrEZEXmh4Jjg/videos' });
+  assert.equal(shortsTarget(new URL('https://www.youtube.com/@SesameStreet/videos')), null);
+});
+
+test('singleWatchVid rejects missing, malformed, and duplicate v parameters', () => {
+  assert.equal(singleWatchVid('?v=A0bc-def_G1&list=private'), 'A0bc-def_G1');
+  assert.equal(singleWatchVid(''), '');
+  assert.equal(singleWatchVid('?v=short'), '');
+  assert.equal(singleWatchVid('?v=A0bc-def_G1&v=A0bc-def_G2'), '');
+});
 
 test('endless grids get our panel; channel home keeps its header; chosen lists get the box above', () => {
   for (const p of ['/', '/feed/trending', '/feed/explore', '/gaming', '/feed/subscriptions', '/feed/subscriptions/']) assert.equal(pageKind(p), 'feed', p);

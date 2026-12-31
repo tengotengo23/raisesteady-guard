@@ -20,7 +20,9 @@
   <h1 class="kg-enter">{{.Title}}</h1>
 {{if .Setup}}
   <p class="lead setup-lead kg-enter">{{t .Lang "setup_lead"}}</p>
+  {{if .WholeComputer}}<p class="hint">{{t .Lang "setup_whole"}}</p>{{end}}
   <form method="post" action="/parent/setup" autocomplete="off" class="kg-enter">
+      <input type="hidden" name="snapshot" value="{{.SetupSnapshot}}">
     <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}">
     <section class="card" aria-labelledby="terms-h">
       <h2 id="terms-h">{{t .Lang "setup_terms_h"}}</h2>
@@ -65,7 +67,6 @@
   <section class="card" aria-labelledby="know-h">
     <h2 id="know-h">{{t .Lang "setup_know_h"}}</h2>
     <ul class="notes">
-      {{if .WholeComputer}}<li>{{t .Lang "setup_whole"}}</li>{{end}}
       <li>{{t .Lang "managed_note"}}</li>
       {{if .SetupAdmins}}<li>{{tf .Lang "setup_admins" .SetupAdmins}}</li>{{end}}
       <li>{{t .Lang "privacy_out"}}</li>
@@ -81,6 +82,7 @@
       <button type="submit" class="btn">{{t .Lang "login"}}</button>
       {{if .Msg}}<p class="msg {{.MsgKind}}" role="status">{{.Msg}}</p>{{end}}
     </form>
+    {{if .WholeComputer}}<p class="hint">{{t .Lang "pin_forgot"}} <code>sudo raisesteady-guard reset-pin</code></p>{{end}}
   </section>
 {{else}}
   <div class="bar">
@@ -93,6 +95,35 @@
   {{if eq .MsgSec "setup"}}{{if .Msg}}<p class="msg {{.MsgKind}} after-setup" role="status">{{.Msg}}</p>{{end}}{{end}}
   {{if .Tabs}}<nav class="tabs" aria-label="{{t .Lang "account"}}">{{range .Tabs}}<a href="/parent?a={{.Index}}&amp;lang={{$.Lang}}"{{if .Current}} aria-current="page"{{end}}>{{.Name}}</a>{{end}}</nav>{{end}}
 
+  {{with .Now}}<section class="card now" aria-labelledby="now-h">
+    <h2 id="now-h">{{t $.Lang "now_h"}} · {{$.AccountName}}</h2>
+    <p class="now-status{{if .AllClear}} ok{{end}}">{{.Status}}</p>
+    <ul class="now-list">
+      <li>{{.Mode}}</li>
+      <li>{{.Left}}</li>
+      <li>{{.Next}}</li>
+      <li>{{.Requests}}</li>
+    </ul>
+    {{if not $.Access}}<p class="hint">{{t $.Lang "now_nohandoff"}}</p>{{end}}
+    {{if .Adult}}<form method="post" action="/parent/access" class="now-act">
+      {{with index $.Forms $.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "now"}}">{{end}}
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{$.Account}}"><input type="hidden" name="idle" value="{{$.Access.Idle}}">
+      <button type="submit" class="btn" name="mode" value="child">{{t $.Lang "now_back"}}</button>
+    </form>
+    <p class="hint">{{.Idle}}</p>
+    {{if .Action}}<p><a href="{{.Href}}">{{.Action}}</a></p>{{end}}
+    {{else if .Action}}<p class="now-act"><a class="btn" href="{{.Href}}">{{.Action}}</a></p>
+    {{else}}<p class="muted">{{t $.Lang "now_nothing"}}</p>{{end}}
+    <form method="post" action="/parent/recheck" class="now-recheck">
+      {{with index $.Forms $.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "browsers"}}">{{end}}
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{$.Account}}">
+      <button type="submit" class="btn ghost">{{t $.Lang "now_recheck"}}</button>
+      {{if .Checked}}<span class="hint" role="status">{{.Checked}}</span>{{end}}
+    </form>
+    <p class="hint">{{t $.Lang "now_recheck_note"}}{{if $.WholeComputer}} {{t $.Lang "linux_all"}}{{end}}</p>
+    {{if eq $.MsgSec "now"}}{{if $.Msg}}{{if ne $.MsgKind "ok"}}<p class="msg {{$.MsgKind}}" role="status">{{$.Msg}}</p>{{end}}{{end}}{{end}}
+  </section>{{end}}
+
   <section class="card overview" aria-labelledby="today-h">
     <h2 id="today-h">{{t .Lang "todayOverview"}}</h2>
     <dl>
@@ -103,9 +134,9 @@
       <div><dt>{{t .Lang "col_blocked"}}</dt><dd>{{.Today.Blocked}}</dd></div>
     </dl>
     <div class="row">
-      {{if or .Requests .VideoPasses}}<a href="#requests-h">{{t .Lang "sec_requests"}} ({{len .Requests}})</a>{{end}}
+      {{if or .Requests .VideoPasses .SitePasses .PagePasses}}<a href="#requests-h">{{t .Lang "sec_requests"}} ({{len .Requests}})</a>{{end}}
       <a href="#pause-h">{{t .Lang "sec_pause"}}</a>
-      {{if .Tutor.Visible}}<a href="#tutor-h">Guard AI</a>{{end}}
+      {{if .Tutor.Visible}}<a href="#tutor-h">{{if .Tutor.Alerts}}{{t .Lang "studyAlert"}}{{else}}Guard AI{{end}}</a>{{end}}
       <a href="#limits-h">{{t .Lang "sec_limits"}}</a>
       <a href="#report-h">{{t .Lang "sec_report"}}</a>
       {{if or .CheckBrowser (not .Browsers)}}<strong><a href="#browsers-h">{{t .Lang "attention"}}</a></strong>{{else}}<a href="#browsers-h">{{t .Lang "sec_browsers"}}</a>{{end}}
@@ -118,14 +149,104 @@
     </details>
     {{end}}
   </section>
+
+  <details id="evening-plan" class="card plan">
+    <summary>{{t .Lang "eveningTitle"}}</summary>
+    {{if or .CheckBrowser (not .Browsers) (not .Now) (not .Now.AllClear)}}
+    <p class="plan-check"><strong>{{t .Lang "eveningCheck"}}</strong></p>
+    {{end}}
+    <p class="hint">{{t .Lang "eveningGuide"}}</p>
+    <div class="pair">
+      <div>
+        <strong>{{t .Lang "eveningRegular"}}</strong>
+        <dl>
+          <div><dt>{{t .Lang "col_browse"}}</dt><dd>{{.Settings.BrowseMin}} {{t .Lang "min"}}</dd></div>
+          <div><dt>{{t .Lang "col_video"}}</dt><dd>{{.Settings.VideoMin}} {{t .Lang "min"}}</dd></div>
+          <div><dt>{{t .Lang "bedtime"}}</dt><dd>{{.Settings.Bedtime.Start}}–{{.Settings.Bedtime.End}}</dd></div>
+        </dl>
+      </div>
+      {{if .Weekend.On}}<div>
+        <strong>{{t .Lang "eveningWeekend"}}</strong>
+        <dl>
+          <div><dt>{{t .Lang "col_browse"}}</dt><dd>{{.Weekend.BrowseMin}} {{t .Lang "min"}}</dd></div>
+          <div><dt>{{t .Lang "col_video"}}</dt><dd>{{.Weekend.VideoMin}} {{t .Lang "min"}}</dd></div>
+          <div><dt>{{t .Lang "bedtime"}}</dt><dd>{{.Weekend.Start}}–{{.Weekend.End}}</dd></div>
+        </dl>
+      </div>{{end}}
+    </div>
+    {{if .Weekend.On}}<p class="hint">{{t .Lang "weekend_note"}}</p>{{end}}
+    {{if .Homework.On}}<p><strong>{{t .Lang "homework"}}</strong> · {{.Homework.Start}}–{{.Homework.End}}</p>{{end}}
+    <p class="hint">{{t .Lang "eveningTimes"}}</p>
+    <p class="plan-talk">{{t .Lang "eveningTalk"}}</p>
+    <nav class="row" aria-label="{{t .Lang "eveningTitle"}}">
+      <a href="#browsers-h">{{t .Lang "sec_browsers"}}</a>
+      <a href="#limits-h">{{t .Lang "sec_limits"}}</a>
+      <a href="#privacy-h">{{t .Lang "sec_privacy"}}</a>
+    </nav>
+  </details>
+  {{if .Access}}
+  <section class="card" id="access">
+    <h2>{{t .Lang "pcTitle"}} · {{.AccountName}}</h2>
+    <p>{{t .Lang "pcHelp"}}</p>
+    <p class="hint"><a href="#browsers-h">{{t .Lang "pcBrowser"}}</a></p>
+    <form action="/parent/access" method="post" autocomplete="off">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "now"}}">{{end}}
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
+      <label for="pcIdle">{{t .Lang "pcIdle"}}</label>
+      <select name="idle" id="pcIdle">{{range .IdleOptions}}<option value="{{.}}" {{if eq . $.Access.Idle}}selected{{end}}>{{.}} {{t $.Lang "min"}}</option>{{end}}</select>
+      <div class="row after">
+       <button class="btn" name="mode" value="child" aria-pressed="{{eq .Access.Mode "child"}}">{{t .Lang "pcChild"}}</button>
+       <button class="btn ghost" name="mode" value="together" aria-pressed="{{eq .Access.Mode "together"}}">{{t .Lang "pcTogether"}}</button>
+       <button class="btn ghost" name="mode" value="parent" aria-pressed="{{eq .Access.Mode "parent"}}">{{t .Lang "pcParent"}}</button>
+      </div>
+      <p class="hint">{{t .Lang "pcNote"}}</p>
+    </form>
+  </section>
+  {{end}}
   {{if .Tutor.Visible}}
   <section class="card tutor-box" aria-labelledby="tutor-h">
     <h2 id="tutor-h">Guard AI · {{.AccountName}}</h2>
+    {{if .Tutor.Alerts}}
+    <aside class="guard-alert" role="note"><h3>{{t .Lang "studyReview"}}</h3>
+      {{range .Tutor.Alerts}}<p><b>{{.N}} × </b>{{t $.Lang .Key}}</p>{{end}}
+    </aside>
+    {{end}}
+    {{if .Tutor.Subjects}}<h3>{{t .Lang "tutorWeek"}}</h3><div class="row">{{range .Tutor.Subjects}}<span class="muted">{{t $.Lang .Key}} · {{.N}}</span>{{end}}</div>{{end}}
     {{if .Tutor.Preview}}<strong>{{t .Lang "tutorPreview"}}</strong>{{end}}
     {{if eq .MsgSec "tutor"}}{{if .Msg}}<p class="msg {{.MsgKind}}" role="status">{{.Msg}}</p>{{end}}{{end}}
     <p>{{t .Lang "tutorIntro"}}</p>
     <p><a href="#browsers-h">{{t .Lang "tutorBrowser"}}</a></p>
     <p class="hint">{{t .Lang "tutorPrivacy"}}</p>
+    {{with .Ready}}
+    <details class="overview ready" id="ready"{{if .Open}} open{{end}}>
+      <summary>{{t $.Lang "ready_h"}}</summary>
+      <p><strong>{{.Verdict}}</strong></p>
+      <ul class="ready-list">
+        {{range .Rows}}<li class="ready-{{.State}}">{{if eq .State "done"}}<span class="ready-mark">{{t $.Lang "ready_done"}}</span>{{else if eq .State "todo"}}<span class="ready-mark">{{t $.Lang "ready_todo"}}</span>{{end}}
+          <b>{{.Label}}:</b> {{.Text}}
+          {{if .Href}}<a href="{{.Href}}"{{if .External}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Action}}</a>{{else if .Action}}<span class="ready-step">{{.Action}}</span>{{end}}
+        </li>{{end}}
+      </ul>
+      {{if .Ask}}
+      <form method="post" action="/parent/tutor-check">
+      {{with index $.Forms $.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "ready"}}">{{end}}
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{$.Account}}">
+        <button type="submit" class="btn ghost">{{t $.Lang "ready_ask"}}</button>
+      </form>
+      <p class="hint">{{t $.Lang "ready_fallback"}}</p>
+      {{end}}
+      {{if eq $.MsgSec "ready"}}{{if $.Msg}}<p class="msg {{$.MsgKind}}" role="status">{{$.Msg}}</p>{{end}}{{end}}
+      {{if .Family}}
+      <p class="hint"><b>{{t $.Lang "ready_cost_l"}}:</b> {{t $.Lang "ready_cost"}}</p>
+      <p class="hint"><b>{{t $.Lang "ready_sent_l"}}:</b> {{t $.Lang "ready_sent"}}</p>
+      <p class="hint"><b>{{t $.Lang "ready_end_l"}}:</b> {{t $.Lang "ready_end"}}</p>
+      <p class="hint"><b>{{t $.Lang "ready_renew_l"}}:</b> {{t $.Lang "ready_renew"}}</p>
+      <p class="hint"><b>{{t $.Lang "ready_off_l"}}:</b> {{t $.Lang "ready_off"}}</p>
+      <p class="hint"><b>{{t $.Lang "ready_cut_l"}}:</b> {{t $.Lang "ready_cut"}}</p>
+      <p class="hint"><b>{{t $.Lang "ready_cancel_l"}}:</b> {{t $.Lang "ready_cancel"}}</p>
+      {{end}}
+    </details>
+    {{end}}
     {{if .Tutor.Until}}<p>{{t .Lang "tutorUntil"}} {{.Tutor.Until}}</p>{{end}}
     {{if .Settings.TutorEnabled}}
       {{if .Tutor.Rows}}
@@ -137,22 +258,57 @@
         <div><dt>{{t $.Lang "tutorSolo"}}</dt><dd>{{if .Checks}}{{.First}} / {{.Checks}}{{else}}—{{end}}</dd></div>
         <div><dt>{{t $.Lang "tutorLater"}}</dt><dd>{{if .Reviews}}{{.Remembered}} / {{.Reviews}}{{else}}—{{end}}</dd></div>
       </dl>
+      {{if .Learned}}<p>{{if .Lead}}{{t $.Lang .Lead}} {{end}}{{t $.Lang .Learned}}</p>{{end}}
+      {{if .Hard}}<p>{{t $.Lang "lessonHard"}} {{t $.Lang .Hard}}</p>{{end}}
+      {{if .Dinner}}<p class="hint">{{if .Lead}}{{t $.Lang "lessonDinner"}} {{end}}{{t $.Lang .Dinner}}</p>{{end}}
       {{end}}
       <p>{{t .Lang "tutorPrompt"}}</p>
       {{else if .Tutor.Licensed}}<p>{{t .Lang "tutorTry"}}</p>{{end}}
     {{end}}
-    <form method="post" action="/parent/tutor" autocomplete="off">
+    {{if .Tutor.OfflinePack}}
+    <section class="guard-study" aria-labelledby="offline-title">
+      <h3 id="offline-title">{{t .Lang "offlineTitle"}}</h3>
+      <p class="hint">{{t .Lang "offlineHint"}}</p>
+      <form method="post" action="/parent/lesson" class="row">
+        {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "tutor"}}">{{end}}
+        <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
+        <button type="submit" name="mode" value="manage" class="btn ghost">{{t .Lang "offlineManage"}}</button>
+        {{if .Settings.BlockAI}}<p class="hint">{{t .Lang "offlineDisabled"}}</p>{{else if .Tutor.Launch}}<button type="submit" name="mode" value="offline" class="btn">{{t .Lang "offlineStart"}}</button>{{end}}
+      </form>
+    </section>
+    {{end}}
+    {{if .Tutor.Launch}}
+    <form method="post" action="/parent/lesson">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "tutor"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
-      {{if not .Tutor.Preview}}
+      <button type="submit" class="btn">{{t .Lang "studyLaunch"}}</button>
+    </form>
+    {{end}}
+    <form method="post" action="/parent/tutor" autocomplete="off">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "tutor"}}">{{end}}
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
+      {{if .Tutor.CanStudy}}
+      <fieldset class="guard-study">
+        <legend>{{t .Lang "studyTitle"}}</legend>
+        <label class="check"><input type="checkbox" name="study" {{if .Settings.StudyEnabled}}checked{{end}}> {{t .Lang "studyEnable"}}</label>
+        <p class="hint">{{t .Lang "studyPrivacy"}}</p>
+        <p class="hint">{{t .Lang "studyQuota"}}{{if .Tutor.Family}} {{t .Lang "studyPlan"}}{{end}}</p>
+        {{if .Tutor.CanOnline}}<label class="check"><input type="checkbox" name="online" {{if .Settings.StudyOnline}}checked{{end}}> {{t .Lang "studyOnline"}}</label>
+        <p class="hint">{{t .Lang "studyShared"}}</p>{{end}}
+        {{if .Settings.StudyEnabled}}<strong>{{t .Lang "studyToday"}} · {{.Tutor.Used}} / {{.Tutor.Limit}}</strong>{{end}}
+      </fieldset>
+      {{end}}
+      {{if .Tutor.Family}}
+      {{if and .Tutor.CanOnline .Tutor.AccountURL}}<p class="hint">{{t .Lang "eveningPaid"}}</p>{{end}}
       {{if .Tutor.AccountURL}}<a target="_blank" rel="noopener noreferrer" href="{{.Tutor.AccountURL}}">{{t .Lang "tutorAccount"}}</a>{{end}}
       <p>{{t .Lang "tutorCode"}} <code>{{.Tutor.Code}}</code></p>
       <label for="tutor-pass">{{t .Lang "tutorPass"}}</label>
-      <input id="tutor-pass" name="pass" type="text" maxlength="120" spellcheck="false" {{if not .Tutor.Licensed}}required{{end}}>
+      <input id="tutor-pass" name="pass" type="text" maxlength="120" spellcheck="false">
       {{end}}
       <div class="row after">
         {{if not .Settings.TutorEnabled}}<button class="btn" name="action" value="enable">{{t .Lang "tutorStart"}}</button>
         {{else}}
-          {{if not .Tutor.Preview}}<button class="btn" name="action" value="enable">{{t .Lang "tutorRenew"}}</button>{{end}}
+          <button class="btn" name="action" value="enable">{{t .Lang "studySave"}}</button>
           <button class="btn ghost" name="action" value="disable" formnovalidate>{{t .Lang "tutorOff"}}</button>
         {{end}}
       </div>
@@ -160,34 +316,56 @@
   </section>
   {{end}}
 
-  {{if or .Requests .VideoPasses (eq .MsgSec "requests")}}
+  {{if or .Requests .VideoPasses .SitePasses .PagePasses (eq .MsgSec "requests")}}
   <section class="card" aria-labelledby="requests-h">
     <h2 id="requests-h">{{t .Lang "sec_requests"}}</h2>
     {{if .VideoPasses}}<ul class="list reqs">{{range .VideoPasses}}<li>
       <div class="stack"><span>{{.Text}}</span><span class="muted">youtu.be/{{.VideoID}}</span></div>
       <form method="post" action="/parent/request">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "requests"}}">{{end}}
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{.Account}}"><input type="hidden" name="id" value="{{.VideoID}}">
         <button type="submit" class="btn ghost" name="answer" value="revoke-video">{{t $.Lang "video_stop"}}</button>
+      </form>
+    </li>{{end}}</ul>{{end}}
+    {{if .SitePasses}}<ul class="list reqs">{{range $n, $p := .SitePasses}}<li>
+      <div class="stack"><span id="site-pass-{{$n}}">{{$p.Text}}</span></div>
+      <form method="post" action="/parent/request">
+      {{with index $.Forms $p.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "requests"}}">{{end}}
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{$p.Account}}"><input type="hidden" name="id" value="{{$p.Domain}}">
+        <button type="submit" class="btn ghost" name="answer" value="revoke-site" aria-describedby="site-pass-{{$n}}">{{t $.Lang "site_stop"}}</button>
+      </form>
+    </li>{{end}}</ul>{{end}}
+    {{if .PagePasses}}<ul class="list reqs">{{range $n, $p := .PagePasses}}<li>
+      <div class="stack"><span id="page-pass-{{$n}}">{{$p.Text}}</span><span>{{$p.Page}}</span></div>
+      <form method="post" action="/parent/request">
+      {{with index $.Forms $p.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "requests"}}">{{end}}
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{$p.Account}}"><input type="hidden" name="id" value="{{$p.ID}}">
+        <button type="submit" class="btn ghost" name="answer" value="revoke-page" aria-describedby="page-pass-{{$n}}">{{t $.Lang "site_stop"}}</button>
       </form>
     </li>{{end}}</ul>{{end}}
     {{if .Requests}}<ul class="list reqs">{{range .Requests}}<li>
       <div class="stack">
         <span>{{.Text}}</span>
+        {{if .PageOnce}}<span>{{.Page}}</span><span class="muted" id="page-hint-{{.ID}}">{{tf $.Lang "req_page_hint" .Until}}</span>{{end}}
         {{if eq .Kind "video"}}<span>youtu.be/{{.VideoID}}</span><span class="muted">{{t $.Lang "video_hint"}}</span>{{end}}
         {{if .Note}}<span>{{.Note}}</span>{{end}}
         <span class="muted">{{tf $.Lang "req_at" .When}}</span>
       </div>
       <form method="post" action="/parent/request" class="row">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "requests"}}">{{end}}
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{.Account}}"><input type="hidden" name="id" value="{{.ID}}">
         {{if eq .Kind "video"}}<button type="submit" class="btn" name="answer" value="video15">{{t $.Lang "video_15"}}</button>
-        {{else if eq .Kind "site"}}<button type="submit" class="btn" name="answer" value="allow">{{t $.Lang "req_allow"}}</button>
+        {{if $.Access}}<button type="submit" class="btn ghost" name="answer" value="supervise">{{t $.Lang "videoTogether"}}</button>{{end}}
+        {{else if eq .Kind "site"}}{{if .Hour}}<input type="hidden" name="until" value="{{.UntilMs}}">{{if .PageOnce}}<button type="submit" class="btn" name="answer" value="page" aria-describedby="page-hint-{{.ID}}">{{t $.Lang "req_page_once"}}</button>
+        <button type="submit" class="btn ghost" name="answer" value="hour">{{tf $.Lang "req_hour" .Until}}</button>{{else}}<button type="submit" class="btn" name="answer" value="hour">{{tf $.Lang "req_hour" .Until}}</button>{{end}}
+        <button type="submit" class="btn ghost" name="answer" value="allow">{{t $.Lang "req_allow"}}</button>{{else}}<button type="submit" class="btn" name="answer" value="allow">{{t $.Lang "req_allow"}}</button>{{end}}
         {{else}}{{if and .Finish .Finish.Next}}<input type="hidden" name="day" value="{{$.Today.Day}}">
           <button type="submit" class="btn" name="answer" value="finish-{{.Finish.Next}}">{{if .Finish.Short}}{{t $.Lang "finishShort"}}{{else}}+{{tf $.Lang "n_min" .Finish.Next}}{{end}}</button>{{end}}
         <button type="submit" class="btn" name="answer" value="15">{{tf $.Lang "n_min" 15}}</button><button type="submit" class="btn" name="answer" value="30">{{tf $.Lang "n_min" 30}}</button>{{end}}
         <button type="submit" class="btn ghost" name="answer" value="no">{{t $.Lang "req_no"}}</button>
       </form>
     </li>{{end}}</ul>
-    <p class="hint">{{t .Lang "req_hint"}}</p>{{else if not .VideoPasses}}<p class="muted">{{t .Lang "no_data"}}</p>{{end}}
+    <p class="hint">{{t .Lang "req_hint"}}</p>{{else if not (or .VideoPasses .SitePasses .PagePasses)}}<p class="muted">{{t .Lang "no_data"}}</p>{{end}}
     {{if eq .MsgSec "requests"}}{{if .Msg}}<p class="msg {{.MsgKind}}" role="status">{{.Msg}}</p>{{end}}{{end}}
   </section>
   {{end}}
@@ -200,6 +378,7 @@
     <p class="hint">{{t .Lang "blogNotice"}}</p>
     <p class="hint">{{t .Lang "news_how"}}</p>
     <form method="post" action="/parent/news" class="row">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "news"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
       <button type="submit" class="btn" name="action" value="on">{{t .Lang "news_on"}}</button>
     </form>
@@ -213,6 +392,7 @@
         <a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{.TitleIn $.Lang}}</a>
       </div>
       <form method="post" action="/parent/news">
+      {{with index $.Forms $.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "news"}}">{{end}}
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{$.Account}}"><input type="hidden" name="id" value="{{.ID}}">
         <button type="submit" class="btn ghost" name="action" value="hide">{{t $.Lang "news_hide"}}</button>
       </form>
@@ -225,11 +405,13 @@
         {{if .Link}}<a href="{{.Link}}" target="_blank" rel="noopener noreferrer">{{t $.Lang "news_more"}}</a>{{end}}
       </div>
       <form method="post" action="/parent/news" class="row">
+      {{with index $.Forms $.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "news"}}">{{end}}
         <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}"><input type="hidden" name="a" value="{{$.Account}}"><input type="hidden" name="id" value="{{.ID}}">
         <button type="submit" class="btn ghost" name="action" value="hide">{{t $.Lang "news_hide"}}</button>
       </form>
     </li>{{end}}</ul>{{end}}
     <form method="post" action="/parent/news" class="row">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "news"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
       <button type="submit" class="btn ghost" name="action" value="off">{{t .Lang "news_off"}}</button>
     </form>
@@ -238,10 +420,13 @@
   </section>
   {{end}}
 
+  {{if and (not .NewsBox) (eq .MsgSec "news") .Msg}}<p class="msg {{.MsgKind}}" role="status">{{.Msg}}</p>{{end}}
   <section class="card" aria-labelledby="pause-h">
     <h2 id="pause-h">{{t .Lang "sec_pause"}}</h2>
     <p><strong>{{if .Paused}}{{.PausedText}}{{else}}{{t .Lang "pause_off"}}{{end}}</strong></p>
+    {{if .PauseProof}}<p role="status">{{.PauseProof}}</p>{{end}}
     <form method="post" action="/parent/pause" class="row">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "pause"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
       <button type="submit" class="btn" name="dur" value="30">{{tf .Lang "n_min" 30}}</button>
       <button type="submit" class="btn" name="dur" value="60">{{tf .Lang "n_hours" 1}}</button>
@@ -257,6 +442,7 @@
   <section class="card" aria-labelledby="limits-h">
     <h2 id="limits-h">{{t .Lang "sec_limits"}}</h2>
     <form method="post" action="/parent/save" class="stack">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "limits"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
       <label for="band">{{t .Lang "age"}}</label>
       <select id="band" name="band">{{range .Bands}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
@@ -321,6 +507,7 @@
       <label class="check"><input type="checkbox" name="adblock"{{if .Settings.Adblock}} checked{{end}}> <span>{{t .Lang "adblock"}}</span></label>
       <label class="check"><input type="checkbox" name="familyDns" aria-describedby="familyDns-hint"{{if not .Settings.FamilyDNSOff}} checked{{end}}> <span>{{t .Lang "family_dns"}}</span></label>
       <p class="hint" id="familyDns-hint">{{t .Lang "family_dns_note"}}</p>
+      {{if .FirefoxFamilyLock}}<p class="msg err" role="alert">{{t .Lang "dns_still_locked"}}</p>{{end}}
       <label class="check"><input type="checkbox" name="showPlayback" aria-describedby="playback-note"{{if .Settings.ShowPlayback}} checked{{end}}> <span>{{t .Lang "playback"}}</span></label>
       <p class="hint" id="playback-note">{{t .Lang "playbackNote"}}</p>
       <label class="check"><input type="checkbox" name="searches" aria-describedby="searches-hint"{{if .SearchesOn}} checked{{end}}> <span>{{t .Lang "searches"}}</span></label>
@@ -334,6 +521,10 @@
         <label class="check"><input type="checkbox" name="cat_origins"{{if not (index .Settings.CatsOff "origins")}} checked{{end}}> <span>{{t .Lang "cat_origins"}}</span></label>
         <label class="check"><input type="checkbox" name="cat_occult"{{if not (index .Settings.CatsOff "occult")}} checked{{end}}> <span>{{t .Lang "cat_occult"}}</span></label>
         <label class="check"><input type="checkbox" name="cat_bait"{{if not (index .Settings.CatsOff "bait")}} checked{{end}}> <span>{{t .Lang "cat_bait"}}</span></label>
+        <input type="hidden" name="optionalTopics" value="1">
+        <label class="check"><input type="checkbox" name="cat_nasa"{{if index .Settings.OptIn "nasa"}} checked{{end}}> <span>{{t .Lang "cat_nasa"}}</span></label>
+        <label class="check"><input type="checkbox" name="cat_monuments"{{if index .Settings.OptIn "monuments"}} checked{{end}}> <span>{{t .Lang "cat_monuments"}}</span></label>
+        <label class="check"><input type="checkbox" name="cat_politics"{{if index .Settings.OptIn "politics"}} checked{{end}}> <span>{{t .Lang "cat_politics"}}</span></label>
       </fieldset>
       <label for="allow">{{t .Lang "allow"}}</label>
       <textarea id="allow" name="allow" rows="4" spellcheck="false" autocapitalize="off">{{.AllowText}}</textarea>
@@ -342,6 +533,7 @@
       <button type="submit" class="btn">{{t .Lang "save"}}</button>
     </form>
     <form method="post" action="/parent/defaults" class="after">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "limits"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
       <button type="submit" class="btn ghost">{{t .Lang "defaults"}}</button>
     </form>
@@ -350,6 +542,7 @@
   <section class="card" aria-labelledby="apps-h">
     <h2 id="apps-h">{{t .Lang "sec_apps"}}</h2>
     <form method="post" action="/parent/apps" class="stack">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "apps"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}">
       <label for="gameMin">{{t .Lang "game_min"}}</label>
       <input id="gameMin" name="gameMin" type="number" inputmode="numeric" min="0" max="720" step="5" value="{{.GameMin}}" required>
@@ -374,27 +567,72 @@
     </table>
     </div>
     <p class="hint">{{t .Lang "day_pick"}}</p>
-    <h3 id="day-h">{{.SearchesDay}}</h3>
-    {{if .DaySearches}}<ul class="list">{{range .DaySearches}}<li><span>{{.Key}}</span> <span class="muted">{{.Count}}</span></li>{{end}}</ul>{{else if not .SearchesOn}}<p class="muted">{{t .Lang "searches_off"}}</p>{{else}}<p class="muted">{{t .Lang "no_data"}}</p>{{end}}
-    <h3>{{.AppsClosedDay}}</h3>
+    <h3 id="day-h">{{.AppsClosedDay}}</h3>
     {{if .DayApps}}<ul class="list">{{range .DayApps}}<li><span>{{.Name}}</span> <span class="muted">{{.Count}}</span></li>{{end}}</ul>{{else}}<p class="muted">{{t .Lang "no_data"}}</p>{{end}}
     <h3>{{t .Lang "by_reason"}}</h3>
     {{if .ByReason}}<ul class="list">{{range .ByReason}}<li><span>{{t $.Lang .Key}}</span> <span class="muted">{{.Count}}</span></li>{{end}}</ul>{{else}}<p class="muted">{{t .Lang "no_data"}}</p>{{end}}
     <h3>{{t .Lang "top_sites"}}</h3>
     {{if .TopSites}}<ol class="list">{{range .TopSites}}<li><span>{{.Domain}}</span> <span class="muted">{{.Min}} {{t $.Lang "min"}}</span></li>{{end}}</ol>{{else}}<p class="muted">{{t .Lang "no_data"}}</p>{{end}}
+    <h3 id="subjects-h">{{t .Lang "subjects"}}</h3>
+    {{if .Subjects}}<ul class="list">{{range .Subjects}}<li><span>{{.Name}}</span> <span class="muted">{{tf $.Lang "at_least" .Count}}</span></li>{{end}}</ul>{{else}}<p class="muted">{{t .Lang "subjects_none"}}</p>{{end}}
+    <p>{{.SubjectsState}}</p>
+    <p class="hint">{{t .Lang "subjects_note"}}</p>
+    {{if or .HasWords (eq .MsgSec "words")}}<h3 id="words-h">{{t .Lang "words"}}</h3>
+    {{if .HasWords}}<p>{{t .Lang "words_note"}}</p>
+    {{range .WordDays}}<h4>{{.Day}}</h4>
+    <ul class="list">{{range .Searches}}<li><span>{{.Key}}</span> <span class="muted">{{.Count}}</span></li>{{end}}</ul>
+    {{end}}<p><a class="btn ghost" href="/parent?a={{.Account}}&amp;lang={{.Lang}}{{if not .WordsOpen}}&amp;words=1{{end}}#words-h">{{if .WordsOpen}}{{t .Lang "words_hide"}}{{else}}{{t .Lang "words_show"}}{{end}}</a></p>
+    <details class="overview"><summary>{{t .Lang "words_delete"}}</summary>
+      <form method="post" action="/parent/words">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "words"}}">{{end}}
+        <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}"><input type="hidden" name="action" value="delete">
+        <p>{{t .Lang "words_sure"}}</p>
+        <button type="submit" class="btn">{{t .Lang "words_yes"}}</button>
+      </form>
+    </details>{{end}}
+    {{if eq .MsgSec "words"}}{{if .Msg}}<p class="msg {{.MsgKind}}" role="status">{{.Msg}}</p>{{end}}{{end}}{{end}}
   </section>
 
   <section class="card" aria-labelledby="browsers-h">
     <h2 id="browsers-h">{{t .Lang "sec_browsers"}}</h2>
+    {{range .Policies}}
+    <div class="stack">
+      <p>{{t $.Lang "unknownOwner"}}</p>
+      <code style="overflow-wrap:anywhere">{{.Path}} · {{.Value}}</code>
+      {{if $.AdminConnection}}
+      <form action="/parent/policy" method="post">
+        <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="lang" value="{{$.Lang}}">
+        <input type="hidden" name="seen" value="{{.Seen}}">
+        {{if .Undo}}<button class="btn" name="decision" value="undo">{{t $.Lang "undoPolicy"}}</button>
+        {{else}}<button class="btn" name="decision" value="keep">{{t $.Lang "keepPolicy"}}</button>
+        <button class="btn ghost" name="decision" value="remove">{{t $.Lang "removePolicy"}}</button>{{end}}
+      </form>
+      {{else}}<p>{{t $.Lang "adminPolicy"}}</p><code>policy-check</code>{{end}}
+    </div>
+    {{end}}
     {{if .Browsers}}
     <p class="hint">{{t .Lang "ext_scope"}}</p>
-    <ul class="list">{{range .Browsers}}
-      <li{{if .Attention}} class="browser-warning"{{end}}><span>{{.Name}}{{if .Account}} <span class="muted">· {{.Account}}</span>{{end}}</span> <span class="state {{.State}}">{{.Text}}</span>
+    <ul class="list">{{range $i, $b := .Browsers}}
+      <li id="fix-{{$i}}"{{if .Attention}} class="browser-warning"{{end}} tabindex="-1"><span>{{.Name}}{{if .Account}} <span class="muted">· {{.Account}}</span>{{end}}{{if .Label}} <strong class="kind kind-{{.Kind}}">{{.Label}}</strong>{{end}}</span> <span class="state {{.State}}">{{.Text}}</span>
         {{if .Detail}}<span class="hint browser-detail">{{.Detail}}</span>{{end}}
+        {{if .Fix}}<div class="browser-fix"><p>{{tf $.Lang "now_fix" .Name}}</p><ol>{{range .Fix}}<li>{{.}}</li>{{end}}</ol></div>{{end}}
       </li>
     {{end}}</ul>
     {{else}}<p class="muted">{{t .Lang "no_browsers"}}</p>{{end}}
+    <form method="post" action="/parent/recheck" class="now-recheck">
+      {{with index $.Forms .Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "browsers"}}">{{end}}
+      <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}"><input type="hidden" name="a" value="{{.Account}}"><input type="hidden" name="sec" value="browsers">
+      <button type="submit" class="btn ghost">{{t .Lang "now_recheck"}}</button>
+      {{if eq .MsgSec "browsers"}}{{if .Now}}{{if .Now.Checked}}<span class="hint" role="status">{{.Now.Checked}}</span>{{end}}{{end}}{{end}}
+    </form>
     <p class="hint after">{{t .Lang "managed_note"}}</p>
+    {{if .Rebuilt}}<div class="hint after" id="rebuilt-note">
+      <p>{{t .Lang "rebuiltFile"}}</p>
+      {{range .Rebuilt}}<p><code style="overflow-wrap:anywhere">{{.}}</code></p>
+      {{end}}<p>{{t .Lang "rebuiltBackup"}}</p>
+      {{range .Rebuilt}}<p><code style="overflow-wrap:anywhere">sudo cp -a BACKUP {{.}}</code></p>
+      {{end}}</div>{{end}}
+    {{if and (eq .MsgSec "browsers") .Msg}}<p class="msg {{.MsgKind}}" role="status">{{.Msg}}</p>{{end}}
   </section>
 
   {{if .WholeComputer}}
@@ -406,6 +644,7 @@
   <section class="card" aria-labelledby="accounts-h">
     <h2 id="accounts-h">{{t .Lang "sec_accounts"}}</h2>
     <form method="post" action="/parent/accounts" class="stack">
+      {{with index $.Forms $.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "accounts"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}">
       {{range .LocalAccounts}}<label class="check"><input type="checkbox" name="sid" value="{{.SID}}"{{if .Checked}} checked{{end}}> <span>{{.Name}}{{if .Admin}} <span class="muted">({{t $.Lang "admin_note"}})</span>{{end}}</span></label>{{end}}
       <label class="check"><input type="checkbox" name="everyone"{{if .Everyone}} checked{{end}}> <span>{{t .Lang "everyone"}}<br><span class="muted">{{t .Lang "everyone_note"}}</span></span></label>
@@ -419,6 +658,10 @@
     <h2 id="contribute-h">{{t .Lang "helpBuild"}}</h2>
     <a class="btn" href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20idea">{{t .Lang "idea"}}</a>
     <p class="hint">{{t .Lang "ideaNotice"}}</p>
+    <a class="btn ghost" href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20content%20report">{{t .Lang "content"}}</a>
+    <p class="hint">{{t .Lang "contentNotice"}}</p>
+    <a class="btn ghost" href="mailto:info@raisesteady.com?subject=RaiseSteady%20Guard%20private%20report">{{t .Lang "concern"}}</a>
+    <p class="hint">{{t .Lang "concernNotice"}}</p>
     <p>{{t .Lang "joinNotice"}}</p>
     <a class="btn ghost" href="https://github.com/tengotengo23/raisesteady-guard" target="_blank" rel="noopener noreferrer">{{t .Lang "join"}}</a>
   </section>
@@ -427,11 +670,13 @@
     <h2 id="privacy-h">{{t .Lang "sec_privacy"}}</h2>
     <p>{{t .Lang "privacy_here"}}</p>
     <p>{{t .Lang "privacy_out"}}</p>
+    {{if .Tutor.Family}}<p>{{t .Lang "studyRemote"}}</p>{{end}}
   </section>
 
   <section class="card" aria-labelledby="pin-h">
     <h2 id="pin-h">{{t .Lang "sec_pin"}}</h2>
     <form method="post" action="/parent/pin" autocomplete="off" class="stack">
+      {{with index $.Forms $.Account}}<input type="hidden" name="accountID" value="{{.ID}}"><input type="hidden" name="snapshot" value="{{index .Seen "pin"}}">{{end}}
       <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="lang" value="{{.Lang}}">
       <label for="pinNow">{{t .Lang "pin_now"}}</label>
       <input id="pinNow" name="pinNow" type="text" inputmode="numeric" pattern="[0-9]{4,8}" maxlength="8" required class="kg-pin" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other">

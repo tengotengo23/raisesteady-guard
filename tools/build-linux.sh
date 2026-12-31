@@ -9,6 +9,9 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AG="$ROOT/agent"
+node "$ROOT/tools/build-study.mjs"
+# shellcheck source=/dev/null
+source "$ROOT/tools/family-build.sh"
 DATA="$AG/internal/core/data"
 WEB="$AG/internal/api/web"
 OUT="$ROOT/dist/linux"
@@ -30,7 +33,7 @@ done
 for l in en ka ru; do cp "$ROOT/installer/terms-$l.txt" "$DATA/terms-$l.txt"; done
 cp "$ROOT/ext/ui/tokens.css" "$WEB/tokens.css"
 
-VERSION="${KG_VERSION:-0.7.3}"   # package version: digits and dots only
+VERSION="${KG_VERSION:-0.9.0}"   # package version: digits and dots only
 PV="$VERSION"                     # program version: with the commit
 if git -C "$ROOT" rev-parse --short HEAD >/dev/null 2>&1; then
   PV="$VERSION+$(git -C "$ROOT" rev-parse --short HEAD)"
@@ -46,7 +49,7 @@ if [ "$RUN_TESTS" = 1 ]; then
   go test -count=1 ./...
 fi
 for arch in amd64 arm64; do
-  GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X raisesteady-guard/agent/internal/api.TutorKey=${KG_TUTOR_KEY:-off} -X raisesteady-guard/agent/internal/api.TutorAccountURL=${KG_TUTOR_ACCOUNT:-} -X main.version=$PV" \
+  GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X raisesteady-guard/agent/internal/api.TutorKey=${KG_TUTOR_KEY} -X raisesteady-guard/agent/internal/api.TutorAccountURL=${KG_TUTOR_ACCOUNT} -X main.version=$PV" \
     -o "$OUT/raisesteady-guard-linux-$arch" .
 done
 echo "built $OUT/raisesteady-guard-linux-{amd64,arm64} ($PV)"
@@ -63,6 +66,9 @@ if [ -f "$ROOT/signed/raisesteady-guard-firefox.xpi" ] && \
   mkdir -p "$ROOT/dist" && cp "$ROOT/signed/raisesteady-guard-firefox.xpi" "$ROOT/dist/raisesteady-guard.xpi"
 fi
 [ -f "$ROOT/dist/raisesteady-guard.xpi" ] && XPI="$ROOT/dist/raisesteady-guard.xpi"
+if [ -n "$XPI" ]; then
+  python3 -IBS "$ROOT/tools/check-bundle.py" "$XPI" "$VERSION"
+fi
 echo "Firefox add-on in the packages: ${XPI:-none}"
 rm -f "$OUT"/*.deb "$OUT"/*.rpm "$OUT"/*.tar.gz
 for arch in amd64 arm64; do
@@ -93,14 +99,23 @@ overrides:
   rpm:
     recommends: [xdg-utils, libnotify]
 contents:
+  # RPM removes a folder with the package only when the list names it.
+  - dst: /usr/lib/raisesteady-guard
+    type: dir
+    file_info: {mode: 0755}
+  - dst: /usr/share/doc/raisesteady-guard
+    type: dir
+    file_info: {mode: 0755}
+  # Put the executable itself under /usr/bin so RPM gives it the normal
+  # executable label. Keep the old service and launcher path as an alias.
   - src: $OUT/raisesteady-guard-linux-$arch
-    dst: /usr/lib/raisesteady-guard/raisesteady-guard
+    dst: /usr/bin/raisesteady-guard
     file_info: {mode: 0755}
   - src: $ROOT/linux/open-parent-page
     dst: /usr/lib/raisesteady-guard/open-parent-page
     file_info: {mode: 0755}
-  - src: /usr/lib/raisesteady-guard/raisesteady-guard
-    dst: /usr/bin/raisesteady-guard
+  - src: /usr/bin/raisesteady-guard
+    dst: /usr/lib/raisesteady-guard/raisesteady-guard
     type: symlink
   - src: $ROOT/linux/raisesteady-guard.service
     dst: /usr/lib/systemd/system/raisesteady-guard.service
@@ -132,6 +147,7 @@ EOF
     fi
     cat <<EOF
 scripts:
+  preinstall: $ROOT/linux/preinstall.sh
   postinstall: $ROOT/linux/postinstall.sh
   preremove: $ROOT/linux/preremove.sh
   postremove: $ROOT/linux/postremove.sh
@@ -147,18 +163,18 @@ EOF
   rm -rf "$st"
   mkdir -p "$st"
   cp "$OUT/raisesteady-guard-linux-$arch" "$st/raisesteady-guard"
-  cp "$ROOT/linux/install.sh" "$ROOT/linux/uninstall.sh" "$ROOT/linux/open-parent-page" \
+  cp "$ROOT/linux/install.sh" "$ROOT/linux/preinstall.sh" "$ROOT/linux/uninstall.sh" "$ROOT/linux/open-parent-page" \
      "$ROOT/linux/raisesteady-guard.service" "$ROOT/linux/raisesteady-guard.desktop" \
      "$ROOT/linux/raisesteady-guard-setup.desktop" \
      "$ROOT/README.md" "$ROOT/LICENSE" "$ROOT/THIRD-PARTY-NOTICES.txt" "$st/"
   cp "$ROOT/ext/icons/icon-128.png" "$st/raisesteady-guard.png"
   for l in en ka ru; do cp "$ROOT/installer/terms-$l.txt" "$st/"; done
   [ -n "$XPI" ] && cp "$XPI" "$st/raisesteady-guard.xpi"
-  chmod 0755 "$st/raisesteady-guard" "$st/install.sh" "$st/uninstall.sh" "$st/open-parent-page"
-  if tar --version 2>/dev/null | grep -q GNU; then
+  chmod 0755 "$st/raisesteady-guard" "$st/install.sh" "$st/preinstall.sh" "$st/uninstall.sh" "$st/open-parent-page"
+  if [[ "$(tar --version 2>/dev/null)" == *GNU* ]]; then
     tar -C "$OUT" --owner=0 --group=0 --numeric-owner -czf "$OUT/$name.tar.gz" "$name"
   else
-    COPYFILE_DISABLE=1 tar -C "$OUT" --uid 0 --gid 0 -czf "$OUT/$name.tar.gz" "$name"
+    COPYFILE_DISABLE=1 tar --no-xattrs -C "$OUT" --uid 0 --gid 0 -czf "$OUT/$name.tar.gz" "$name"
   fi
   rm -rf "$st"
 done

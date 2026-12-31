@@ -12,7 +12,7 @@
 //     YouTube watch title go to the topic page with the helpline line; result titles are hidden; ordinary look-alike
 //     pages and a helpline pass; the parent allows a page with the PIN; the parent page switch turns it all off.
 // Both motion modes; no console errors. Every web host maps to a local server, so no real site is contacted.
-// KG_SHOT_DIR: where the layout screenshots go (default: the system temp folder).
+// KG_SHOT_DIR: where the layout screenshots go (default: in memory only).
 import { readFileSync, mkdirSync, writeFileSync, rmSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +27,7 @@ const KG = join(HERE, '..', '..');
 const REPO = join(KG, '..');
 const EXT = join(KG, 'dist', 'chromium-dev');
 const FIX = join(HERE, 'fixtures-d');
-const SHOTS = process.env.KG_SHOT_DIR || tmpdir();
+const SHOTS = process.env.KG_SHOT_DIR || '';
 const puppeteer = loadPuppeteer();
 if (existsSync(join(REPO, 'orchestration', 'LOW_RAM'))) { console.log('LOW_RAM is set: skipping the Chrome run'); process.exit(2); }
 if (!existsSync(join(EXT, 'manifest.json'))) { console.error('Build first: node tools/build-ext.mjs --dev'); process.exit(1); }
@@ -40,7 +40,7 @@ const TOKEN = 'a1'.repeat(32);
 const PIN = '2468';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
-const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok }); console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`); };
+const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok }); console.log(ok ? 'PASS' : 'FAIL', results.length); };
 
 // ---- the agent test server (Go) ----
 const agentProc = spawn('go', ['test', '-count=1', '-run', 'TestServeForE2E', './internal/api'], {
@@ -205,27 +205,27 @@ try {
   });
   let shot = '';
   for (const motion of ['reduce', 'no-preference']) {
-    for (const width of process.env.KG_QUICK ? [1280] : [1280, 1024, 1920, 600]) {
+    for (const width of process.env.KG_QUICK ? [1280] : [1280, 1024, 1920, 600, 360]) {
       const p = await browser.newPage();
       watch(p, `yt ${width} ${motion}`);
       await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: motion }]);
       await p.setViewport({ width, height: 900 });
       try { await p.goto('https://www.youtube.com/', { waitUntil: 'domcontentloaded', timeout: 15000 }); } catch { /* fine */ }
-      await p.waitForFunction(() => { const h = document.getElementById('kg-yt-home'); return h && h.shadowRoot && (h.shadowRoot.querySelectorAll('a.card').length >= 4 || /internet|on their way/.test(h.shadowRoot.textContent)); }, { timeout: 25000, polling: 250 }).catch(() => {});
-      await sleep(700);
+      await p.waitForFunction(() => { const h = document.getElementById('kg-yt-home'); return h && h.shadowRoot && (h.shadowRoot.querySelectorAll('a.card').length >= 4 || /internet|on their way|no videos to show/.test(h.shadowRoot.textContent)); }, { timeout: 25000, polling: 250 }).catch(() => {});
+      await p.evaluate(() => document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))).catch(() => {});
       const s = await ytLayout(p);
       const tag = `@${width} ${motion}`;
       check(`Y1 ${tag}: only our search bar shows (YouTube's box, voice, suggestions, narrow button, chip bar hidden)`, s.ours && !s.ytBox && !s.voice && !s.sugg && !s.narrow && !s.chips && !s.mSearch, JSON.stringify({ ours: s.ours, yt: s.ytBox, voice: s.voice, sugg: s.sugg, narrow: s.narrow, chips: s.chips, m: s.mSearch, dbg: s.dbg }));
       check(`Y1 ${tag}: our box is whole and below the masthead (text fits, no side scroll)`, s.belowMast && s.inView && s.btnFits && s.phFits && !s.sideScroll && s.inputFont >= 20, JSON.stringify({ below: s.belowMast, view: s.inView, btn: s.btnFits, ph: s.phFits, font: s.inputFont, side: s.sideScroll }));
       if (width === 1280) {
         check(`Y2 ${tag}: the screened built-in videos show, no channel feed is asked for, no "saved" or offline text, no YouTube feed`, s.cards >= 4 && s.saved === '' && !s.offline && !s.feed && hits.feeds === 0, `${s.cards} cards, saved "${s.saved}", feeds asked ${hits.feeds}`);
-        if (motion === 'reduce') { shot = join(SHOTS, 'p2-161-yt-home-1280-font20-zoom110.png'); await p.screenshot({ path: shot }); }
+        if (motion === 'reduce') { shot = join(SHOTS, 'p2-161-yt-home-1280-font20-zoom110.png'); await p.screenshot(SHOTS ? { path: shot } : {}); }
       }
-      if (width === 600 && motion === 'reduce') await p.screenshot({ path: join(SHOTS, 'p2-161-yt-home-600-font20-zoom110.png') });
+      if (width === 600 && motion === 'reduce') await p.screenshot(SHOTS ? { path: join(SHOTS, 'p2-161-yt-home-600-font20-zoom110.png') } : {});
       await p.close();
     }
   }
-  console.log(`screenshot: ${shot}`);
+  console.log('Layout capture complete');
 
   // "/" focuses our box, YouTube's shortcut never runs; typing "/" inside our box types it.
   {
@@ -245,11 +245,29 @@ try {
     await p.close();
   }
 
-  // Nothing of ours under the masthead even when the page starts under it (a list page, page manager without margin).
+  // Nothing of ours under the masthead even when the page starts under it (a list page, page manager without margin),
+  // including after fonts settle, under increased zoom (140 %), and under keyboard Tab navigation.
   {
-    const p = await visit('https://www.youtube.com/feed/history', 'yt history', 2500);
-    const r = await p.evaluate(() => { const h = document.getElementById('kg-yt-home'); const i = h && h.shadowRoot.querySelector('input'); return { top: i ? i.getBoundingClientRect().top : -1, mast: document.getElementById('masthead-container').getBoundingClientRect().bottom, yt: getComputedStyle(document.getElementById('yt-own-search')).visibility }; });
-    check('Y1: on a page that starts under the masthead, our box moves below it', r.top >= r.mast && r.yt === 'hidden', JSON.stringify(r));
+    const p = await visit('https://www.youtube.com/feed/history', 'yt history', 1200);
+    await p.waitForFunction(() => document.getElementById('kg-yt-home')?.shadowRoot?.querySelector('input'), { timeout: 10000 }).catch(() => {});
+    await p.evaluate(() => document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))).catch(() => {});
+    const r = await p.evaluate(() => { const h = document.getElementById('kg-yt-home'); const i = h && h.shadowRoot.querySelector('input'); return { hostTop: h ? h.getBoundingClientRect().top : -1, top: i ? i.getBoundingClientRect().top : -1, mast: document.getElementById('masthead-container').getBoundingClientRect().bottom, yt: getComputedStyle(document.getElementById('yt-own-search')).visibility }; });
+    check('Y1: on a page that starts under the masthead, our box moves below it', r.hostTop >= r.mast - 0.5 && r.top >= r.mast - 0.5 && r.yt === 'hidden', JSON.stringify(r));
+    await p.evaluate(() => { document.documentElement.style.zoom = '1.4'; window.dispatchEvent(new Event('resize')); });
+    await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))).catch(() => {});
+    const z = await p.evaluate(() => { const h = document.getElementById('kg-yt-home'); const i = h && h.shadowRoot.querySelector('input'); return { hostTop: h ? h.getBoundingClientRect().top : -1, top: i ? i.getBoundingClientRect().top : -1, mast: document.getElementById('masthead-container').getBoundingClientRect().bottom, sideScroll: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }; });
+    check('Y1: increased zoom keeps masthead clearance and no side scroll', z.hostTop >= z.mast - 0.5 && z.top >= z.mast - 0.5 && !z.sideScroll, JSON.stringify(z));
+    await p.evaluate(() => { document.documentElement.style.zoom = ''; });
+    await p.click('#masthead-container').catch(() => {});
+    let tabReached = false;
+    for (let i = 0; i < 20 && !tabReached; i++) {
+      await p.keyboard.press('Tab');
+      tabReached = await p.evaluate(() => {
+        const h = document.getElementById('kg-yt-home');
+        return document.activeElement === h && h?.shadowRoot?.activeElement?.id === 'kgq';
+      });
+    }
+    check('Y1: keyboard Tab reaches our search input cleanly', tabReached);
     await p.close();
   }
 
@@ -276,8 +294,8 @@ try {
   for (const [url, label] of [['https://www.google.com/search?q=kids+yoga', 'a Google search "kids yoga"'], ['https://www.bing.com/search?q=halloween+costumes', 'a Bing search "halloween costumes"'], ['https://www.horoscope.com/', 'a values site (horoscope.com)']]) {
     const p = await visit(url, 'values');
     const reason = await waitReason(p, 'topic');
-    await sleep(400);
-    const t = await p.evaluate(() => ({ title: document.getElementById('title').textContent, body: document.getElementById('body').textContent, help: !document.getElementById('sos').hidden, kind: new URLSearchParams(location.search).get('kind') }));
+    await p.waitForFunction(()=>document.querySelector('#title')?.innerText && document.querySelector('#sosCountry')?.options.length, {timeout:8000});
+    const t = await p.evaluate(() => ({ title: document.getElementById('title').textContent, body: document.getElementById('body').textContent, help: document.querySelector('#sosLine').checkVisibility({visibilityProperty:true,opacityProperty:true}) || document.querySelector('#sosCountry').checkVisibility() || /in an emergency/i.test(document.body.innerText), kind: new URLSearchParams(location.search).get('kind') }));
     check(`P2-175: ${label} goes to the topic page with the values words, no emergency line`, reason === 'topic' && t.kind === 'values' && t.title === "This page isn't for your age." && t.body === 'If you think you need it, ask a parent.' && !t.help, JSON.stringify({ reason, ...t }));
     if (label.includes('yoga')) check('P2-175: values page text fits at font 20 and 110 % zoom', await fits(p));
     await p.close();
@@ -325,7 +343,7 @@ try {
   for (const r of ['bedtime', 'paused']) {
     const p = await visit(`${ORIGIN}/pages/blocked.html?reason=${r}`, `sos ${r}`, 1200);
     await p.waitForSelector('#sos:not([hidden])', { timeout: 4000 }).catch(() => {});
-    const h = await p.evaluate(() => ({ shown: !document.getElementById('sos').hidden, line: document.getElementById('sosLine').textContent, country: document.getElementById('sosCountry').value, options: document.getElementById('sosCountry').options.length, langs: navigator.languages.join(','), helpline: /findahelpline|helpline|talk to someone/i.test(document.body.innerHTML), below: document.getElementById('sos').getBoundingClientRect().top >= document.getElementById('body').getBoundingClientRect().bottom }));
+    const h = await p.evaluate(() => ({ shown: document.getElementById('sosLine').checkVisibility({visibilityProperty:true,opacityProperty:true}) && document.getElementById('sosCountry').checkVisibility(), line: document.getElementById('sosLine').textContent, country: document.getElementById('sosCountry').value, options: document.getElementById('sosCountry').options.length, langs: navigator.languages.join(','), helpline: /findahelpline|helpline/i.test(document.body.innerHTML) || /talk to someone/i.test(document.body.innerText) || !!document.querySelector('a[href^="tel:"]'), below: document.getElementById('sos').getBoundingClientRect().top >= document.getElementById('body').getBoundingClientRect().bottom }));
     const want = h.country === 'US' ? 'In an emergency, call 911 from a phone.' : h.country === 'GB' ? 'In an emergency, call 999 from a phone.' : null;
     check(`P2-251: the ${r} page shows the emergency number for the browser's region (${h.langs}), under the words, no helpline`, h.shown && h.below && !h.helpline && h.options > 200 && (want ? h.line === want : h.line.startsWith('In an emergency, call')), JSON.stringify(h));
     if (r === 'bedtime') {
@@ -393,7 +411,7 @@ try {
   check('no console errors', errors.length === 0, errors.slice(0, 5).join(' | '));
   exitCode = results.every((r) => r.ok) ? 0 : 1;
 } catch (e) {
-  console.error('FAIL (crash)', e);
+  console.error('FAIL crash after', results.length);
 } finally {
   await browser.close().catch(() => {});
   server.close(); tls.close();

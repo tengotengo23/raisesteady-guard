@@ -85,7 +85,7 @@ test('Managed settings win, screening forces focus and Bible activities require 
 });
 
 test('Known AI, embedded chat and unscreened player routes are covered without blocking unrelated hosts', () => {
-  const s = {allow:['chatgpt.com'], block:[], blockAI:true, shorts:'block'};
+  const s = {allow:['chatgpt.com'], block:[], blockAI:true, shorts:'block', curated:true};
   assert.equal(reasonFor('chatgpt.com',s),'ai');
   assert.equal(reasonFor('gemini.google.com',s),'ai');
   assert.equal(reasonFor('chatgpt.com.example.org',s),null);
@@ -110,4 +110,40 @@ test('A visible playing watch page needs consent and two recent observations, wi
   assert.equal(playedID(b,16000),'aBcD1234-_x');
   assert.equal(playedID(b,40000),null);
   assert.equal(playedID(observePlayer(a,sender,50000,true),50001),null);
+});
+
+// P2-418, Step 2: the sequence the parent's playback list rests on. Only the browser's own observations count:
+// an open page alone is nothing, a played video is one ID however long it plays, and nothing is inferred after it stops.
+test('Playback: open alone, 60 s of play, pause, seek, a second tab, then revoke and close', () => {
+  const id = 'aBcD1234-_x', url = 'https://www.youtube.com/watch?v=' + id;
+  const front = { url, frameId: 0, tab: { url, active: true } };
+  const otherUrl = 'https://www.youtube.com/watch?v=zYxW9876-_q';
+  const behind = { url: otherUrl, frameId: 0, tab: { url: otherUrl, active: false } };
+  // Open alone: no heartbeat, nothing to report.
+  assert.equal(playedID(null, 0), null);
+  // 60 s of play, a heartbeat every 5 s: nothing before 10 s, then always the same one ID.
+  let s = null;
+  const early = [], seen = new Set();
+  for (let at = 0; at <= 60000; at += 5000) {
+    s = observePlayer(s, front, at, true);
+    const got = playedID(s, at);
+    if (at < 10000) early.push(got);
+    else if (got) seen.add(got);
+  }
+  assert.deepEqual(early, [null, null]);
+  assert.deepEqual([...seen], [id]);
+  // A seek keeps the heartbeats coming, so the observation goes on from where it started.
+  const seek = observePlayer(s, front, 63000, true);
+  assert.equal(seek.since, s.since);
+  assert.equal(playedID(seek, 63000), id);
+  // Pause: the heartbeats stop and the background drops the sample; playing again needs 10 s again.
+  const resumed = observePlayer(null, front, 90000, true);
+  assert.equal(playedID(resumed, 95000), null);
+  assert.equal(playedID(observePlayer(resumed, front, 100000, true), 100000), id);
+  // A second video in a tab behind the front one is never observed.
+  assert.equal(observePlayer(null, behind, 100000, true), null);
+  // Revoke and close: no more heartbeats, so 20 s after the last one nothing is reported.
+  assert.equal(playedID(observePlayer(resumed, front, 100000, true), 120001), null);
+  // A heartbeat gap longer than 22 s starts over rather than joining two separate plays.
+  assert.equal(observePlayer(resumed, front, 123000, true).since, 123000);
 });

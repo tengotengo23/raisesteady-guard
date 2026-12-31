@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -62,10 +63,24 @@ func ParseAccounts(s string) (mode string, sids []string, err error) {
 	return core.ModeUsers, sids, nil
 }
 
+// NoPin reports that there is no PIN to ask for: setup is not finished, or the
+// settings are lost and the PIN with them. Then an administrator decides; the
+// child's account can neither get there nor damage the settings.
+func NoPin(p Paths) bool {
+	cfg, _, err := core.LoadKept[core.Config](p.Config)
+	if err == nil {
+		return cfg.SetupPending
+	}
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, core.ErrDamaged)
+}
+
 // VerifyPin checks a PIN against the installed configuration, with the shared lockout.
 func VerifyPin(p Paths, pin string, now func() time.Time) error {
-	var cfg core.Config
-	if err := core.LoadJSON(p.Config, &cfg); err != nil {
+	if NoPin(p) {
+		return nil
+	}
+	cfg, _, err := core.LoadKept[core.Config](p.Config)
+	if err != nil {
 		return fmt.Errorf("read config: %w", err)
 	}
 	l := &core.Lockout{Path: p.Lockout, Now: now}
@@ -79,8 +94,25 @@ func VerifyPin(p Paths, pin string, now func() time.Time) error {
 	return nil
 }
 
+// settle puts the program that takes over on the disk for good, with its links
+// and its unit, where the service manager can do that (Linux). It comes before
+// the first change: a disk may keep the records that Guard flushes and lose a
+// program copied a moment earlier, and after a power cut the version before
+// would run on records made for this one. A full disk shows itself here too,
+// while the service that runs still protects.
+func settle(svc Services, exePath string) error {
+	s, ok := svc.(interface{ Settle(exePath string) error })
+	if !ok {
+		return nil
+	}
+	if err := s.Settle(exePath); err != nil {
+		return fmt.Errorf("the new program is not safely on the disk, so nothing was changed: %w", err)
+	}
+	return nil
+}
+
 // Install writes the configuration, applies the policies once and starts the service.
-func Install(sys System, svc Services, data *core.Data, p Paths, o InstallOptions, now func() time.Time) (policy.Result, error) {
+func Install(sys System, svc Services, data *core.Data, p Paths, o InstallOptions, now func() time.Time) (res policy.Result, err error) {
 	var none policy.Result
 	if !core.ValidPin(o.Pin) {
 		return none, fmt.Errorf("%w: the PIN must be 4 to 8 digits", ErrUsage)
@@ -96,15 +128,12 @@ func Install(sys System, svc Services, data *core.Data, p Paths, o InstallOption
 	if o.Port == 0 {
 		o.Port = core.DefaultPort
 	}
-	var old core.Config
-	haveOld := core.LoadJSON(p.Config, &old) == nil
-	if haveOld && !old.SetupPending {
-		// Reinstall or update: only with the PIN already set. A configuration
-		// that still waits for its first-run setup has no PIN to ask for.
-		if err := VerifyPin(p, o.Pin, now); err != nil {
-			return none, err
-		}
+	// Reinstall or update: only with the PIN already set.
+	if err := VerifyPin(p, o.Pin, now); err != nil {
+		return none, err
 	}
+	old, _, err := core.LoadKept[core.Config](p.Config)
+	haveOld := err == nil
 	names := map[string]string{}
 	if mode == core.ModeUsers {
 		local, err := sys.LocalAccounts()
@@ -123,6 +152,27 @@ func Install(sys System, svc Services, data *core.Data, p Paths, o InstallOption
 	hash, err := core.HashPin(o.Pin)
 	if err != nil {
 		return none, err
+	}
+	if err := settle(svc, o.ExePath); err != nil {
+		return none, err
+	}
+	if haveOld || svc.Running() {
+		_ = svc.Stop()
+		defer func() {
+			if err != nil {
+				_ = svc.Start() // what ran before runs on
+			}
+		}()
+		// What the service saved until it stopped is what counts now. If it
+		// brought back lost settings, their PIN has not been asked for yet.
+		if last, _, e := core.LoadKept[core.Config](p.Config); e == nil {
+			if !haveOld {
+				if err = VerifyPin(p, o.Pin, now); err != nil {
+					return none, err
+				}
+			}
+			old, haveOld = last, true
+		}
 	}
 	clock := now
 	if clock == nil {
@@ -188,17 +238,17 @@ func Install(sys System, svc Services, data *core.Data, p Paths, o InstallOption
 	if err := sys.SecureDir(p.Dir); err != nil {
 		return none, fmt.Errorf("protect %s: %w", p.Dir, err)
 	}
-	if err := core.SaveJSON(p.Config, cfg); err != nil {
-		return none, err
+	if _, err := os.Stat(p.Config); err == nil && !haveOld {
+		_ = core.SetAside(p.Config) // damaged beyond use; the new one starts afresh
 	}
-	if haveOld {
-		_ = svc.Stop()
+	if err := core.SaveKept(p.Config, cfg); err != nil {
+		return none, err
 	}
 	a, err := Load(sys, data, p, now)
 	if err != nil {
 		return none, err
 	}
-	res := a.Apply(true)
+	res = a.Apply(true)
 	if err := svc.Install(o.ExePath); err != nil {
 		return res, fmt.Errorf("install service: %w", err)
 	}
@@ -213,15 +263,13 @@ func Install(sys System, svc Services, data *core.Data, p Paths, o InstallOption
 // new installation.
 //
 // Without a configuration it writes one that waits for the parent's first-run
-// setup: the browser protection applies at once (the policies, the extension,
-// the family DNS filter), there is no PIN yet, and no daily limit, bedtime or
-// game limit runs until the parent picks the child's age on the parent page.
+// setup. The service runs the setup page only until confirmation. No
+// policies, extension, DNS filter or app limits are applied in the meantime.
 // With a configuration (a package update) nothing in it changes; the policies
 // are written again so that new extension ids and addresses reach the
 // browsers. Either way the service is installed, enabled and started.
 func PackageInstall(sys System, svc Services, data *core.Data, p Paths, exePath string, now func() time.Time) (res policy.Result, fresh bool, err error) {
-	var old core.Config
-	switch err := core.LoadJSON(p.Config, &old); {
+	switch _, _, err := core.LoadKept[core.Config](p.Config); {
 	case err == nil:
 	case errors.Is(err, os.ErrNotExist):
 		fresh = true
@@ -229,18 +277,22 @@ func PackageInstall(sys System, svc Services, data *core.Data, p Paths, exePath 
 		// A configuration we cannot read is the parent's: never replace it.
 		return res, false, fmt.Errorf("read config: %w", err)
 	}
+	if err := settle(svc, exePath); err != nil {
+		return res, fresh, err
+	}
 	if fresh {
 		cfg, err := PendingConfig(data, now)
 		if err != nil {
 			return res, true, err
 		}
+		cfg.SetupOwner = setupOwner(sys)
 		if err := os.MkdirAll(p.Dir, 0o700); err != nil {
 			return res, true, err
 		}
 		if err := sys.SecureDir(p.Dir); err != nil {
 			return res, true, fmt.Errorf("protect %s: %w", p.Dir, err)
 		}
-		if err := core.SaveJSON(p.Config, cfg); err != nil {
+		if err := core.SaveKept(p.Config, cfg); err != nil {
 			return res, true, err
 		}
 	}
@@ -252,6 +304,14 @@ func PackageInstall(sys System, svc Services, data *core.Data, p Paths, exePath 
 	}
 	if !fresh {
 		_ = svc.Stop() // the new program writes the policies, then starts again
+		// What the service noted until it stopped is what counts now.
+		if a, err = Load(sys, data, p, now); err == nil {
+			err = nameSetupOwner(sys, a)
+		}
+		if err != nil {
+			_ = svc.Start()
+			return res, fresh, err
+		}
 	}
 	res = a.Apply(true)
 	if err := svc.Install(exePath); err != nil {
@@ -264,6 +324,29 @@ func PackageInstall(sys System, svc Services, data *core.Data, p Paths, exePath 
 		return res, fresh, fmt.Errorf("start service: %w", err)
 	}
 	return res, fresh, nil
+}
+
+// setupOwner is the person who installs Guard, where the system can tell: only
+// that account may finish the setup on the page. "" leaves it to an
+// administrator in a terminal.
+func setupOwner(sys System) string {
+	if s, ok := sys.(interface{ SetupOwner() string }); ok {
+		return s.SetupOwner()
+	}
+	return ""
+}
+
+// nameSetupOwner does the same for a setup that has been waiting since 0.7.3,
+// which kept no note of that person: the page would let nobody finish it.
+func nameSetupOwner(sys System, a *Agent) error {
+	cfg := a.Config()
+	if !cfg.SetupPending || cfg.SetupOwner != "" {
+		return nil
+	}
+	if cfg.SetupOwner = setupOwner(sys); cfg.SetupOwner == "" {
+		return nil
+	}
+	return a.writeConfig(cfg)
 }
 
 // PendingConfig is the configuration between the package install and the
@@ -293,18 +376,10 @@ func PendingConfig(data *core.Data, now func() time.Time) (core.Config, error) {
 }
 
 // Uninstall checks the PIN, stops the service, removes every policy the agent
-// wrote, deletes the service and the data folder. An installation that still
-// waits for its first-run setup has no PIN: an administrator removes it.
+// wrote, deletes the service and the data folder.
 func Uninstall(sys System, svc Services, data *core.Data, p Paths, pin string, now func() time.Time) (policy.Result, error) {
-	var none policy.Result
-	var cfg core.Config
-	if err := core.LoadJSON(p.Config, &cfg); err == nil && cfg.SetupPending {
-		return removeAll(sys, svc, data, p, now)
-	}
-	if _, err := os.Stat(p.Config); err == nil {
-		if err := VerifyPin(p, pin, now); err != nil {
-			return none, err
-		}
+	if err := VerifyPin(p, pin, now); err != nil {
+		return policy.Result{}, err
 	}
 	return removeAll(sys, svc, data, p, now)
 }
@@ -315,26 +390,33 @@ func PackageRemove(sys System, svc Services, data *core.Data, p Paths, now func(
 	return removeAll(sys, svc, data, p, now)
 }
 
+// removeAll undoes everything. It does not depend on Guard's own files: with
+// a damaged or missing record the policies recognise Guard's values by what
+// they contain. Until the policies are gone nothing else is deleted, and after
+// a failure protection starts again, so that a second run can finish.
 func removeAll(sys System, svc Services, data *core.Data, p Paths, now func() time.Time) (policy.Result, error) {
 	var none policy.Result
 	if err := svc.Stop(); err != nil {
 		return none, fmt.Errorf("stop service: %w", err)
 	}
-	var res policy.Result
-	if _, err := os.Stat(p.State); err == nil {
-		a := &Agent{Sys: sys, Data: data, Paths: p, Now: now}
-		if err := core.LoadJSON(p.State, &a.st); err != nil {
-			return none, fmt.Errorf("read state: %w", err)
+	if _, err := os.Stat(p.Dir); errors.Is(err, os.ErrNotExist) {
+		// Linux keeps its working copy of the policy files here.
+		if err := os.MkdirAll(p.Dir, 0o700); err == nil {
+			_ = sys.SecureDir(p.Dir)
 		}
-		if a.st.Langs == nil {
-			a.st.Langs = map[string]string{}
-		}
-		res = a.Remove(true)
-		if len(res.Errors) > 0 || len(a.st.Policy.Records) > 0 {
-			// Keep the state so a second run can finish; restart protection.
-			_ = svc.Start()
-			return res, fmt.Errorf("could not remove %d policy value(s); nothing else was changed", len(a.st.Policy.Records))
-		}
+	}
+	a := &Agent{Sys: sys, Data: data, Paths: p, Now: now}
+	if cfg, _, err := core.LoadKept[core.Config](p.Config); err == nil {
+		a.cfg = cfg
+	}
+	if err := a.loadState(); err != nil {
+		_ = svc.Start()
+		return none, err
+	}
+	res := a.Remove(true)
+	if left := a.st.Policy.Left(); len(res.Errors) > 0 || left > 0 {
+		_ = svc.Start()
+		return res, fmt.Errorf("could not remove %d policy value(s); nothing else was changed", left)
 	}
 	if err := svc.Delete(); err != nil {
 		return res, fmt.Errorf("delete service: %w", err)
@@ -342,6 +424,10 @@ func removeAll(sys System, svc Services, data *core.Data, p Paths, now func() ti
 	if err := os.RemoveAll(p.Dir); err != nil {
 		return res, fmt.Errorf("delete %s: %w", p.Dir, err)
 	}
+	// Until the deletion is on the disk, a power cut could bring the folder
+	// back, and Guard with it. All is removed by now, so a folder that cannot
+	// be flushed is no reason to report a failure.
+	_ = core.SyncDir(filepath.Dir(p.Dir))
 	return res, nil
 }
 
@@ -359,8 +445,7 @@ type Status struct {
 	Browsers        []api.BrowserStatus `json:"browsers,omitempty"`
 	MissingData     []string            `json:"missingData,omitempty"`
 	SettingsVersion int                 `json:"settingsVersion,omitempty"`
-	// SetupPending: the package is installed and protects the browsers; the
-	// parent has not finished the first-run setup (age, PIN) yet.
+	// SetupPending: the package is installed but setup is unfinished.
 	SetupPending bool `json:"setupPending,omitempty"`
 }
 

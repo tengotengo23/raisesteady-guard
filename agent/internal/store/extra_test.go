@@ -8,36 +8,6 @@ import (
 	"time"
 )
 
-func TestSearches(t *testing.T) {
-	now := time.Date(2026, 11, 4, 15, 0, 0, 0, time.UTC)
-	s, _ := Open("", func() time.Time { return now })
-	s.AddUsage(sid, Usage{Browser: "chrome", Searches: map[string]int{"  How Do  Volcanoes WORK ": 1, "": 3, "bad\x01word": 1, strings.Repeat("я", 130): 1}})
-	det := s.Detail(sid, "2026-11-04")
-	got := map[string]int{}
-	for _, c := range det.Searches {
-		got[c.Key] = c.Count
-	}
-	if got["how do volcanoes work"] != 1 || len(got) != 2 || got[strings.Repeat("я", 100)] != 1 {
-		t.Fatalf("cleaned searches: %v", got)
-	}
-	// Up to 50 different searches a day; counts still grow on known ones.
-	for i := 0; i < 5; i++ {
-		m := map[string]int{}
-		for j := 0; j < 20; j++ {
-			m[fmt.Sprintf("q%d-%d", i, j)] = 1
-		}
-		s.AddUsage(sid, Usage{Browser: "chrome", Searches: m})
-	}
-	s.AddUsage(sid, Usage{Browser: "chrome", Searches: map[string]int{"how do volcanoes work": 2}})
-	det = s.Detail(sid, "2026-11-04")
-	if len(det.Searches) != MaxSearchesPerDay || det.Searches[0].Key != "how do volcanoes work" || det.Searches[0].Count != 3 {
-		t.Fatalf("cap or count: %d %+v", len(det.Searches), det.Searches[0])
-	}
-	if CleanSearch("A\tB") != "a b" || CleanSearch(" \n ") != "" {
-		t.Error("CleanSearch")
-	}
-}
-
 func TestGameTimeAndClosedApps(t *testing.T) {
 	now := time.Date(2026, 11, 4, 15, 0, 0, 0, time.UTC)
 	s, _ := Open("", func() time.Time { return now })

@@ -6,11 +6,8 @@ import (
 	"errors"
 	"os"
 	"sort"
-	"strings"
 	"sync"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"raisesteady-guard/agent/internal/core"
 )
@@ -30,11 +27,6 @@ const (
 	maxBlockedDomains = 100
 	maxExtraMinPerDay = 240
 	maxEventsPerDay   = 5000
-	// MaxSearchesPerDay is how many different searches a day keeps.
-	MaxSearchesPerDay  = 50
-	maxSearchesPerCall = 20
-	// MaxSearchLen is the longest search kept, in characters.
-	MaxSearchLen = 100
 	// MaxGamePerCall caps one game-time step (the guard runs every 3 seconds).
 	MaxGamePerCall = 10
 	// MaxRequests is how many open requests an account keeps; RequestDays how long.
@@ -50,6 +42,8 @@ type Day struct {
 	FinishUntil    int64                `json:"finishUntil,omitempty"`
 	FinishByChild  bool                 `json:"finishByChild,omitempty"`
 	Tutor          map[string]*Practice `json:"tutor,omitempty"`
+	Study          map[string]int       `json:"study,omitempty"`
+	StudyUsed      int                  `json:"studyUsed,omitempty"`
 	BrowseSec      int                  `json:"browseSec"`
 	VideoSec       int                  `json:"videoSec"`
 	LearningSec    int                  `json:"learningSec"`
@@ -58,16 +52,20 @@ type Day struct {
 	Blocked        map[string]int       `json:"blocked,omitempty"`        // reason -> count
 	BlockedDomains map[string]int       `json:"blockedDomains,omitempty"` // domain -> count
 	// 0.3.0 (P2-160)
-	Searches   map[string]int `json:"searches,omitempty"`   // search words -> count
-	GameSec    int            `json:"gameSec,omitempty"`    // PC game time
-	GameWarned bool           `json:"gameWarned,omitempty"` // the 5-minute warning was shown
-	AppsClosed map[string]int `json:"appsClosed,omitempty"` // app id -> times closed
+	Searches     map[string]int `json:"searches,omitempty"`     // what was typed, from versions before 0.9.0 (topics.go)
+	SearchTopics map[string]int `json:"searchTopics,omitempty"` // subject -> searches, in groups of five
+	GameSec      int            `json:"gameSec,omitempty"`      // PC game time
+	GameWarned   bool           `json:"gameWarned,omitempty"`   // the 5-minute warning was shown
+	AppsClosed   map[string]int `json:"appsClosed,omitempty"`   // app id -> times closed
 }
 
 type file struct {
 	Accounts map[string]map[string]*Day `json:"accounts"` // SID -> "2026-11-03" -> day
 	// Requests are the child's open requests per account (P2-160).
 	Requests map[string][]Request `json:"requests,omitempty"`
+	// Refusals are today's "No" and "End now" answers per account, as salted hashes (P2-418).
+	Refusals map[string][]Refusal `json:"refusals,omitempty"`
+	Salt     string               `json:"salt,omitempty"`
 }
 
 // Store is safe for concurrent use.
@@ -98,6 +96,7 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	}
 	// A machine can be shut down every night before a continuous 24-hour timer fires.
 	s.pruneTutor()
+	s.dropPageRequests()
 	return s, nil
 }
 
@@ -146,8 +145,8 @@ type Usage struct {
 	VideoSec    int
 	LearningSec int
 	Domains     map[string]int
-	// Searches are search words with a count; nil when the parent switched them off.
-	Searches map[string]int
+	// Words says that this extension still sends what was typed. The words themselves stop at the door.
+	Words bool
 }
 
 // AddUsage adds a report, capping each field to the real seconds since this
@@ -162,7 +161,9 @@ func (s *Store) AddUsage(sid string, u Usage) {
 		el := int(now.Sub(t.At).Seconds() + 0.999)
 		limit = clamp(el, 0, MaxPerCall)
 	}
-	s.last[key] = Contact{At: now, ExtensionVersion: u.ExtensionVersion}
+	last := s.last[key]
+	s.last[key] = Contact{At: now, ExtensionVersion: u.ExtensionVersion,
+		Words: u.Words || last.Words && last.ExtensionVersion == u.ExtensionVersion}
 	if len(s.last) > 1000 {
 		s.last = map[string]Contact{key: s.last[key]}
 	}
@@ -191,50 +192,14 @@ func (s *Store) AddUsage(sid string, u Usage) {
 		}
 		d.Domains[dom] += clamp(sec, 0, limit)
 	}
-	n = 0
-	for q, c := range u.Searches {
-		if n >= maxSearchesPerCall {
-			break
-		}
-		q = CleanSearch(q)
-		if q == "" {
-			continue
-		}
-		n++
-		if d.Searches == nil {
-			d.Searches = map[string]int{}
-		}
-		if _, ok := d.Searches[q]; !ok && len(d.Searches) >= MaxSearchesPerDay {
-			continue
-		}
-		d.Searches[q] += clamp(c, 1, 20)
-	}
 	s.dirty = true
-}
-
-// CleanSearch trims, lower-cases and folds the spaces of a search, cuts it to
-// MaxSearchLen characters, and returns "" for an empty one or one with
-// control characters.
-func CleanSearch(q string) string {
-	q = strings.Join(strings.Fields(strings.ToLower(q)), " ")
-	if !utf8.ValidString(q) {
-		return ""
-	}
-	for _, r := range q {
-		if unicode.IsControl(r) {
-			return ""
-		}
-	}
-	if utf8.RuneCountInString(q) > MaxSearchLen {
-		q = strings.TrimSpace(string([]rune(q)[:MaxSearchLen]))
-	}
-	return q
 }
 
 // Contact records an extension's most recent message, not a behavioural test.
 type Contact struct {
 	At               time.Time
 	ExtensionVersion string // empty for a legacy extension
+	Words            bool   // this version has sent what was typed (since the service started)
 }
 
 // LastContact returns a consistent timestamp and version for the account and
@@ -365,6 +330,13 @@ func (s *Store) Prune(keep map[string]bool) {
 			s.dirty = true
 		}
 	}
+	s.pruneRefusals()
+	for sid := range s.data.Refusals {
+		if keep != nil && !keep[sid] {
+			delete(s.data.Refusals, sid)
+			s.dirty = true
+		}
+	}
 	for sid, days := range s.data.Accounts {
 		if keep != nil && !keep[sid] {
 			delete(s.data.Accounts, sid)
@@ -394,11 +366,26 @@ func (s *Store) Save() error {
 	return s.saveLocked()
 }
 
+// saveLocked writes the file. A request for one page lives in memory only (P2-418): without its address,
+// which is never written, it could not be answered after a restart, so it is not written either.
 func (s *Store) saveLocked() error {
 	if !s.dirty || s.Path == "" {
 		return nil
 	}
-	if err := core.SaveJSON(s.Path, &s.data); err != nil {
+	d := s.data
+	d.Requests = nil
+	for sid, l := range s.data.Requests {
+		for _, r := range l {
+			if r.PageOnce {
+				continue
+			}
+			if d.Requests == nil {
+				d.Requests = map[string][]Request{}
+			}
+			d.Requests[sid] = append(d.Requests[sid], r)
+		}
+	}
+	if err := core.SaveJSON(s.Path, &d); err != nil {
 		return err
 	}
 	s.dirty = false

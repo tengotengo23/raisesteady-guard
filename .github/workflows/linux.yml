@@ -130,14 +130,18 @@ jobs:
           sudo sha256sum "$FF_POL" 2>/dev/null > /tmp/ff-before.txt || echo "no $FF_POL before" | tee /tmp/ff-before.txt
           grep -v '^/usr/share/applications/' /tmp/etc-before.txt
 
-      - name: Install the .deb (no question, no terminal step, protection on at once)
+      - name: Install the .deb (no question, no terminal step; it says that protection starts after the setup)
         run: |
           # Nothing can be typed: a question would stop the install.
           out="$(sudo apt-get install -y ./dist/raisesteady-guard_*_amd64.deb 2>&1 < /dev/null)"; echo "$out"
           if echo "$out" | grep -q "raisesteady-guard setup"; then echo "the install still sends the parent to a terminal"; exit 1; fi
-          echo "$out" | grep -q "Finish the setup on the parent page"
-          test -x /usr/lib/raisesteady-guard/raisesteady-guard
-          test -L /usr/bin/raisesteady-guard
+          echo "$out" | grep -qF "RaiseSteady Guard is installed. Protection starts after setup. Open RaiseSteady Guard in the app menu to finish."
+          # Since 0.9.0 the program itself is in /usr/bin (SELinux gives it the right label there); the
+          # path of 0.7.3, which its service and its shortcut used, is a link to it.
+          test -f /usr/bin/raisesteady-guard
+          test ! -L /usr/bin/raisesteady-guard
+          test -x /usr/bin/raisesteady-guard
+          [ "$(readlink -f /usr/lib/raisesteady-guard/raisesteady-guard)" = /usr/bin/raisesteady-guard ]
           raisesteady-guard version
           systemctl is-enabled raisesteady-guard.service
           systemctl is-active raisesteady-guard.service
@@ -151,35 +155,36 @@ jobs:
           if dpkg-query -W -f='${Conffiles}\n' raisesteady-guard | grep -q autostart; then echo "the sign-in entry is a configuration file: removal would leave it"; exit 1; fi
           test -f /usr/share/doc/raisesteady-guard/THIRD-PARTY-NOTICES.txt
 
-      - name: Before the setup the browsers are protected, and no limit runs
+      # Since 0.9.0 nothing changes on the computer before the parent has agreed and has chosen an
+      # age and a PIN. What the browsers' rules contain is checked right after the setup.
+      - name: Before the setup the browsers are untouched, no limit runs, and only the installing account gets the form
         run: |
           for i in $(seq 1 30); do curl -s -o /dev/null "$KG_URL/parent/state" && break; sleep 1; done
           curl -s "$KG_URL/parent/state" | jq -e '.app == "RaiseSteady Guard" and .setup == true'
-          [ "$(jq -r '.chromium.chromeStoreId' shared/ext-ids.json)" = "$STORE_ID" ]
-          for f in "$CHROME_POL" /etc/chromium/policies/managed/raisesteady-guard.json /etc/chromium-browser/policies/managed/raisesteady-guard.json /etc/opt/edge/policies/managed/raisesteady-guard.json /etc/brave/policies/managed/raisesteady-guard.json "$YANDEX_POL"; do
-            jq -e --arg c "$STORE_ID" '.ForceGoogleSafeSearch == true and .DnsOverHttpsMode == "secure" and .ExtensionInstallForcelist == [$c + ";https://clients2.google.com/service/update2/crx"] and .ExtensionInstallAllowlist == [$c] and .ExtensionInstallBlocklist == ["*"] and (.["3rdparty"].extensions | keys) == [$c] and .["3rdparty"].extensions[$c].agentPort == 47615' "$f" >/dev/null \
-              || { sed -E 's/[0-9a-f]{64}/<token>/g' "$f"; echo "$f is wrong"; exit 1; }
-          done
-          if sudo grep -rl "$DEV_ID" /etc/opt /etc/chromium /etc/chromium-browser /etc/brave 2>/dev/null; then echo "a policy file names the development id"; exit 1; fi
-          jq -e '.IncognitoModeAvailability == 1' "$CHROME_POL" >/dev/null
-          jq -e '.InPrivateModeAvailability == 1' /etc/opt/edge/policies/managed/raisesteady-guard.json >/dev/null
-          jq -e '.YandexProtectedMode == false and .IncognitoModeAvailability == 1' "$YANDEX_POL" >/dev/null
-          if jq -e 'has("YandexProtectedMode")' "$CHROME_POL" >/dev/null; then echo "Chrome got a Yandex policy"; exit 1; fi
-          # Firefox takes the add-on from addons.mozilla.org (a snap Firefox cannot read a file of the system).
-          jq -e --arg u "$AMO_XPI" '.policies.DisablePrivateBrowsing == true and .policies.DNSOverHTTPS.Locked == true and .policies.ExtensionSettings["guard@raisesteady.com"].installation_mode == "force_installed" and .policies.ExtensionSettings["guard@raisesteady.com"].install_url == $u and .policies["3rdparty"].Extensions["guard@raisesteady.com"].agentPort == 47615' "$FF_POL" >/dev/null \
-            || { sed -E 's/[0-9a-f]{64}/<token>/g' "$FF_POL"; exit 1; }
           # The parent page is the first-run setup and nothing else.
           page="$(curl -s "$KG_URL/parent")"
           echo "$page" | grep -q 'action="/parent/setup"'
           echo "$page" | grep -q 'Your browser is managed by your organization'
           if echo "$page" | grep -q 'action="/parent/login"'; then echo "a PIN form before any PIN exists"; exit 1; fi
-          # What the extension is told: no bedtime, no limit reached.
-          tok="$(sudo jq -r --arg c "$STORE_ID" '.["3rdparty"].extensions[$c].agentToken' "$CHROME_POL")"
+          # A child's account gets neither the form nor a way to send it.
+          [ "$(sudo -u kgkid curl -s -o /tmp/kgkid-page.txt -w '%{http_code}' "$KG_URL/parent")" = 403 ]
+          grep -q "Open Guard from the Linux account that installed it" /tmp/kgkid-page.txt
+          if grep -q 'action=' /tmp/kgkid-page.txt; then echo "the child got a form"; exit 1; fi
+          [ "$(sudo -u kgkid curl -s -o /dev/null -w '%{http_code}' -H "Origin: $KG_URL" -d lang=en -d agree=yes -d band=3-5 -d pinNew=9999 -d pinAgain=9999 "$KG_URL/parent/setup")" = 403 ]
+          curl -s "$KG_URL/parent/state" | jq -e '.setup == true' >/dev/null
+          # What an extension would be told: no bedtime, no limit reached. No browser has the token yet.
+          tok="$(sudo jq -er '.accounts[0].token | select(test("^[0-9a-f]{64}$"))' /var/lib/raisesteady-guard/config.json)"
           st="$(curl -s -H "X-KG-Token: $tok" "$KG_URL/v1/state")"
           echo "$st" | jq -e '.limits.browseMin == 1440 and .limits.videoMin == 1440 and .bedtime == null and .schedule.school.bedtime == null and .bedtimeActive == false and .paused == false and .setup == true' >/dev/null \
             || { echo "$st"; echo "a limit runs before the setup"; exit 1; }
           echo "$tok" | sha256sum > /tmp/tok-before.txt
-          echo "protected before the setup, no limits"
+          # No folder and no file for any browser, and Firefox's own file is as it was.
+          sudo find /etc/opt /etc/chromium /etc/chromium-browser /etc/brave /etc/firefox -maxdepth 6 2>/dev/null | sort > /tmp/pol-waiting.txt || true
+          grep -E '^/etc/(opt|chromium|chromium-browser|brave|firefox)(/|$)' /tmp/etc-before.txt > /tmp/pol-before.txt || true
+          diff /tmp/pol-before.txt /tmp/pol-waiting.txt || { echo "a browser got something before the setup"; exit 1; }
+          sudo sha256sum "$FF_POL" 2>/dev/null > /tmp/ff-waiting.txt || echo "no $FF_POL before" > /tmp/ff-waiting.txt
+          diff /tmp/ff-before.txt /tmp/ff-waiting.txt
+          echo "untouched before the setup, no limits"
 
       # No desktop on a runner: xdg-open is a stand-in that writes down the address it was given.
       - name: The shortcut opens the parent page; the sign-in entry only for a parent, and it keeps the shortcut visible
@@ -218,17 +223,19 @@ jobs:
           r="$(send -d agree=yes -d band=9-12 -d pinNew=1234 -d pinAgain=9999 -d dns=on)"; echo "$r"; echo "$r" | grep -q "setup_pin"
           [ "$(curl -s -o /dev/null -w '%{http_code}' -b "$jar" -H 'Origin: https://example.com' --data-urlencode "csrf=$(csrf)" -d lang=en -d agree=yes -d band=9-12 -d pinNew=1234 -d pinAgain=1234 "$KG_URL/parent/setup")" = 403 ]
           curl -s "$KG_URL/parent/state" | jq -e '.setup == true' >/dev/null
+          sudo test ! -e "$CHROME_POL"
           # The parent finishes: 9 to 12, PIN 1234, family filter on.
           r="$(send -d agree=yes -d band=9-12 -d pinNew=1234 -d pinAgain=1234 -d dns=on)"; echo "$r"; echo "$r" | grep -q "^303 .*ok=setup_done"
           curl -s "$KG_URL/parent/state" | jq -e '.setup == false' >/dev/null
-          curl -s -b "$jar" "$KG_URL/parent?ok=setup_done&sec=setup" | grep -q "The setup is finished and the limits apply now."
+          curl -s -b "$jar" "$KG_URL/parent?ok=setup_done&sec=setup" | grep -qF "Setup saved. Close and reopen each browser, then check its protection below."
           # Anyone else now gets the PIN form, and the setup cannot be sent again.
           page="$(curl -s "$KG_URL/parent")"
           echo "$page" | grep -q 'action="/parent/login"'
           if echo "$page" | grep -q 'action="/parent/setup"'; then echo "the setup is still offered"; exit 1; fi
           r="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "Origin: $KG_URL" -d lang=en -d agree=yes -d band=3-5 -d pinNew=9999 -d pinAgain=9999 "$KG_URL/parent/setup")"; echo "$r"
           if echo "$r" | grep -q "setup_done"; then echo "the setup ran a second time"; exit 1; fi
-          # The chosen age's limits apply, and the browsers keep the token they already have.
+          # The chosen age's limits apply, and the browsers get the token made at the installation.
+          for i in $(seq 1 20); do [ -s "$CHROME_POL" ] && break; sleep 1; done
           tok="$(sudo jq -r --arg c "$STORE_ID" '.["3rdparty"].extensions[$c].agentToken' "$CHROME_POL")"
           [ "$(echo "$tok" | sha256sum)" = "$(cat /tmp/tok-before.txt)" ] || { echo "the setup changed the browsers' token"; exit 1; }
           st="$(curl -s -H "X-KG-Token: $tok" "$KG_URL/v1/state")"
@@ -250,6 +257,27 @@ jobs:
           as kgparent $(sed -n 's/^Exec=//p' /usr/share/applications/raisesteady-guard.desktop)
           grep -qx "$KG_URL/parent" /tmp/stub/opened-kgparent
           echo "setup done on the page"
+
+      # Exactly these rules, in every browser, from the stores (before 0.9.0 they came with the package).
+      - name: With the setup every browser gets its rules, the published ids and the same token
+        run: |
+          [ "$(jq -r '.chromium.chromeStoreId' shared/ext-ids.json)" = "$STORE_ID" ]
+          for f in "$CHROME_POL" /etc/chromium/policies/managed/raisesteady-guard.json /etc/chromium-browser/policies/managed/raisesteady-guard.json /etc/opt/edge/policies/managed/raisesteady-guard.json /etc/brave/policies/managed/raisesteady-guard.json "$YANDEX_POL"; do
+            jq -e --arg c "$STORE_ID" '.ForceGoogleSafeSearch == true and .DnsOverHttpsMode == "secure" and .ExtensionInstallForcelist == [$c + ";https://clients2.google.com/service/update2/crx"] and .ExtensionInstallAllowlist == [$c] and .ExtensionInstallBlocklist == ["*"] and (.["3rdparty"].extensions | keys) == [$c] and .["3rdparty"].extensions[$c].agentPort == 47615' "$f" >/dev/null \
+              || { sed -E 's/[0-9a-f]{64}/<token>/g' "$f"; echo "$f is wrong"; exit 1; }
+          done
+          if sudo grep -rl "$DEV_ID" /etc/opt /etc/chromium /etc/chromium-browser /etc/brave 2>/dev/null; then echo "a policy file names the development id"; exit 1; fi
+          jq -e '.IncognitoModeAvailability == 1' "$CHROME_POL" >/dev/null
+          jq -e '.InPrivateModeAvailability == 1' /etc/opt/edge/policies/managed/raisesteady-guard.json >/dev/null
+          jq -e '.YandexProtectedMode == false and .IncognitoModeAvailability == 1' "$YANDEX_POL" >/dev/null
+          if jq -e 'has("YandexProtectedMode")' "$CHROME_POL" >/dev/null; then echo "Chrome got a Yandex policy"; exit 1; fi
+          # Firefox takes the add-on from addons.mozilla.org (a snap Firefox cannot read a file of the system).
+          jq -e --arg u "$AMO_XPI" '.policies.DisablePrivateBrowsing == true and .policies.DNSOverHTTPS.Locked == true and .policies.ExtensionSettings["guard@raisesteady.com"].installation_mode == "force_installed" and .policies.ExtensionSettings["guard@raisesteady.com"].install_url == $u and .policies["3rdparty"].Extensions["guard@raisesteady.com"].agentPort == 47615' "$FF_POL" >/dev/null \
+            || { sed -E 's/[0-9a-f]{64}/<token>/g' "$FF_POL"; exit 1; }
+          for f in "$CHROME_POL" /etc/chromium/policies/managed/raisesteady-guard.json /etc/chromium-browser/policies/managed/raisesteady-guard.json /etc/opt/edge/policies/managed/raisesteady-guard.json /etc/brave/policies/managed/raisesteady-guard.json "$YANDEX_POL" "$FF_POL"; do
+            jq -r '[.. | objects | .agentToken? // empty] | unique | if length == 1 then .[0] else error("not one token") end' "$f" | sha256sum | diff /tmp/tok-before.txt - >/dev/null || { echo "$f does not carry the one token"; exit 1; }
+          done
+          echo "rules ok"
 
       - name: Service runs, starts at boot and restarts after a crash
         run: |
@@ -311,10 +339,19 @@ jobs:
           # Another extension's id is refused even with the token.
           [ "$(curl -s -o /dev/null -w '%{http_code}' -H "X-KG-Token: $tok" -H "Origin: chrome-extension://abcdefghijklmnopabcdefghijklmnop" "$KG_URL/v1/state")" = 403 ]
           curl -s "$KG_URL/parent" | grep -q "Parent settings"
+          # While the service runs, the command sends people to the parent page.
+          if out="$(sudo raisesteady-guard status 2>&1)"; then echo "status answered beside the running service"; exit 1; fi
+          echo "$out" | grep -qF "Use the parent page while the Guard service is running."
+          if echo "$out" | grep -q "$tok"; then echo "status prints a token"; exit 1; fi
+          # With the service stopped it answers, and shows no token.
+          sudo systemctl stop raisesteady-guard.service
           out="$(sudo raisesteady-guard status)"
+          sudo systemctl start raisesteady-guard.service
           if echo "$out" | grep -q "$tok"; then echo "status prints a token"; exit 1; fi
           echo "$out" | jq -e '.installed == true' >/dev/null
           echo "$out" | jq '.browsers'
+          for i in $(seq 1 30); do curl -s -o /dev/null "$KG_URL/parent/state" && break; sleep 1; done
+          curl -s "$KG_URL/parent/state" | jq -e '.setup == false' >/dev/null
 
       # On Linux the policies are for the whole computer, so the runner's own account reads them
       # (Chrome started through sudo as another account crashed on the runner, run 41660889491).
@@ -341,14 +378,14 @@ jobs:
             echo "::warning::the hidden-file test could not set up its private mount, so it was NOT checked:"; cat /tmp/hidden.log
           fi
           sudo pkill -u kgkid -x notabrowser || true
-          sudo raisesteady-guard status | jq '.closed // .browsers'
+          sudo tail -20 /var/lib/raisesteady-guard/agent.log
           sudo journalctl -u raisesteady-guard.service --no-pager | tail -20
 
       - name: An upgrade keeps the settings and does not bring the setup back
         run: |
           before="$(sudo sha256sum /var/lib/raisesteady-guard/config.json)"
           out="$(sudo apt-get install -y --reinstall ./dist/raisesteady-guard_*_amd64.deb 2>&1 < /dev/null)"; echo "$out"
-          if echo "$out" | grep -q "Finish the setup on the parent page"; then echo "an update asked for the first-run setup again"; exit 1; fi
+          if echo "$out" | grep -Eq "Finish the setup on the parent page|Protection starts after setup"; then echo "an update asked for the first-run setup again"; exit 1; fi
           [ "$(sudo sha256sum /var/lib/raisesteady-guard/config.json)" = "$before" ]
           sleep 2
           systemctl is-active raisesteady-guard.service
@@ -687,7 +724,7 @@ jobs:
         if: env.KG_SKIP != '1'
         run: |
           out="$(sudo apt-get install -y ./dist/raisesteady-guard_*_amd64.deb 2>&1 < /dev/null)"; echo "$out"
-          if echo "$out" | grep -q "Finish the setup on the parent page"; then echo "an update asked for the first-run setup again"; exit 1; fi
+          if echo "$out" | grep -Eq "Finish the setup on the parent page|Protection starts after setup"; then echo "an update asked for the first-run setup again"; exit 1; fi
           systemctl is-active raisesteady-guard.service
           systemctl is-enabled raisesteady-guard.service
           for i in $(seq 1 30); do curl -s -o /dev/null "$KG_URL/parent/state" && break; sleep 1; done
@@ -746,30 +783,37 @@ jobs:
           sudo podman exec kgf sh -c 'for i in $(seq 1 30); do s=$(systemctl is-system-running 2>/dev/null); case "$s" in running|degraded) exit 0;; esac; sleep 1; done; echo "systemd: $s"; exit 1'
           sudo podman exec kgf cat /etc/os-release | head -3
 
-      - name: Install the .rpm (no question, protection on at once), then setup in one line, check
+      - name: Install the .rpm (no question, nothing changes yet), then setup in one line, check
         run: |
           x() { sudo podman exec kgf "$@"; }
           x sh -c 'dnf -y install /dist/raisesteady-guard-*-1.x86_64.rpm < /dev/null'   # any version (0.2.0 was written here)
-          # Before any setup: the service runs, the policies are there, the setup waits.
+          # Before any setup: the service runs, the setup waits, and no browser has got anything.
           x systemctl is-active raisesteady-guard.service
           x systemctl is-enabled raisesteady-guard.service
           x sh -c 'for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:47615/parent/state && break; sleep 1; done; curl -s http://127.0.0.1:47615/parent/state | jq -e ".setup == true"'
-          x jq -e '.ExtensionInstallForcelist == ["kjfgpfhdfdilbkibcegclnbnlfkokcke;https://clients2.google.com/service/update2/crx"]' /etc/opt/chrome/policies/managed/raisesteady-guard.json
-          x jq -e '.ExtensionInstallForcelist == ["kjfgpfhdfdilbkibcegclnbnlfkokcke;https://clients2.google.com/service/update2/crx"] and .YandexProtectedMode == false' /etc/opt/yandex/browser/policies/managed/raisesteady-guard.json
-          x jq -e '.policies.ExtensionSettings["guard@raisesteady.com"].install_url == "https://addons.mozilla.org/firefox/downloads/latest/raisesteady-guard/latest.xpi"' /etc/firefox/policies/policies.json
+          x sh -c 'for p in /etc/opt/chrome /etc/opt/edge /etc/opt/yandex /etc/chromium /etc/chromium-browser /etc/brave /etc/firefox/policies/policies.json; do test ! -e "$p" || { echo "$p is there before the setup"; exit 1; }; done'
           x test -f /etc/xdg/autostart/raisesteady-guard-setup.desktop
           x test -f /usr/share/applications/raisesteady-guard.desktop
           x useradd -m kgkid
           x sh -c 'KG_PIN=2468 raisesteady-guard setup --yes --band 6-8 --pin-env KG_PIN --family-dns off'
           x systemctl is-active raisesteady-guard.service
           x sh -c 'for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:47615/parent/state && break; sleep 1; done; curl -s http://127.0.0.1:47615/parent/state | jq -e ".setup == false"'
+          x jq -e '.ExtensionInstallForcelist == ["kjfgpfhdfdilbkibcegclnbnlfkokcke;https://clients2.google.com/service/update2/crx"]' /etc/opt/chrome/policies/managed/raisesteady-guard.json
+          x jq -e '.ExtensionInstallForcelist == ["kjfgpfhdfdilbkibcegclnbnlfkokcke;https://clients2.google.com/service/update2/crx"] and .YandexProtectedMode == false' /etc/opt/yandex/browser/policies/managed/raisesteady-guard.json
+          x jq -e '.policies.ExtensionSettings["guard@raisesteady.com"].install_url == "https://addons.mozilla.org/firefox/downloads/latest/raisesteady-guard/latest.xpi"' /etc/firefox/policies/policies.json
           x jq -e '.ForceGoogleSafeSearch == true and .DeveloperToolsAvailability == 2 and (has("DnsOverHttpsTemplates") | not)' /etc/opt/chrome/policies/managed/raisesteady-guard.json
           x jq -e '.policies.DisablePrivateBrowsing == true and (.policies | has("DNSOverHTTPS") | not)' /etc/firefox/policies/policies.json
           x jq -e '[.. | objects | select(has("ageBand")) | .ageBand] == ["6-8"]' /etc/chromium/policies/managed/raisesteady-guard.json
           # The guard closes an unsupported browser in the child's account.
           x sh -c 'cp /bin/sleep /tmp/vivaldi-bin && chmod 755 /tmp/vivaldi-bin'
           x sh -c 'setpriv --reuid=kgkid --regid=kgkid --init-groups /tmp/vivaldi-bin 300 & sleep 8; raisesteady-guard guard-list --all | grep -E "person=true|vivaldi" | head -40; if pgrep -x vivaldi-bin; then echo "not closed"; tail -20 /var/lib/raisesteady-guard/agent.log; systemctl show -p MainPID raisesteady-guard.service; exit 1; fi'
-          x raisesteady-guard status | jq '.browsers'
+          # The status command answers while the service is stopped, and leaves a running one alone.
+          if x raisesteady-guard status; then echo "status answered beside the running service"; exit 1; fi
+          x systemctl stop raisesteady-guard.service
+          x sh -c 'raisesteady-guard status > /tmp/status.json'
+          x jq -e '.installed == true' /tmp/status.json
+          x jq '.browsers' /tmp/status.json
+          x systemctl start raisesteady-guard.service
 
       - name: Removal with dnf leaves nothing
         run: |

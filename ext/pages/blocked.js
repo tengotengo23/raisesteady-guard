@@ -5,7 +5,9 @@ import { ask, getStatus, bandBookmarks, bookmarkTiles, el, api } from '../ui/pag
 import { setupEmergency } from '../ui/emergency.js';
 import { validVideoID } from '../background/video-pass.js';
 
-const REASONS = ['ai', 'adult', 'gambling', 'bypass', 'social', 'content', 'parent', 'time', 'video', 'bedtime', 'shorts', 'curated', 'paused', 'homework', 'topic'];
+// 'help' (P2-418): a helpline that did not load; it names no site and is not counted.
+// 'handoff' (P2-416): a page left open from Parent mode; it names no site, offers no request and is not counted.
+const REASONS = ['ai', 'adult', 'gambling', 'bypass', 'social', 'content', 'parent', 'time', 'video', 'bedtime', 'shorts', 'curated', 'paused', 'homework', 'topic', 'handoff', 'help'];
 const ALLOWABLE = ['adult', 'gambling', 'bypass', 'social', 'content', 'parent', 'homework', 'topic'];
 const TIMED = ['time', 'video'];
 // Reasons that end by themselves (guard.js LIFTING, P2-271): the page then opens what the child wanted.
@@ -14,43 +16,62 @@ const LIFTING = ['time', 'video', 'bedtime', 'paused', 'homework'];
 let liftHoldUntil = 0;
 let renderFinish = () => {};
 
-const ART = {
-  leaf: '<svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="var(--kg-mint-light)"/><path d="M30 64c0-20 14-34 36-36-1 22-15 36-34 36z" fill="var(--kg-mint)"/><path d="M30 66c8-10 16-18 28-26" stroke="var(--kg-navy)" stroke-width="3" stroke-linecap="round" fill="none"/></svg>',
-  sun: '<svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="var(--kg-soft)"/><circle cx="48" cy="48" r="18" fill="var(--kg-yellow)"/><g stroke="var(--kg-yellow)" stroke-width="5" stroke-linecap="round"><path d="M48 14v8M48 74v8M14 48h8M74 48h8M24 24l6 6M66 66l6 6M24 72l6-6M66 30l6-6"/></g></svg>',
-  play: '<svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="var(--kg-soft)"/><rect x="22" y="30" width="52" height="36" rx="10" fill="var(--kg-coral)"/><path d="M43 39l14 9-14 9z" fill="#fff"/></svg>',
-  moon: '<svg viewBox="0 0 96 96"><circle cx="48" cy="48" r="46" fill="var(--kg-navy)"/><path d="M58 24a26 26 0 1 0 14 40 22 22 0 0 1-14-40z" fill="var(--kg-yellow)"/><circle cx="30" cy="30" r="2" fill="#fff"/><circle cx="70" cy="26" r="1.6" fill="#fff"/></svg>',
-};
-
 const params = new URLSearchParams(location.search);
 const reason = REASONS.includes(params.get('reason')) ? params.get('reason') : 'content';
 const $ = (id) => document.getElementById(id);
 
+// What this page stands for. After Back or Forward the tab's last address is another one, so the page keeps its own in
+// its history entry (P2-418). Every other load asks afresh: two closed pages in a row can share one block address.
+const returned = performance.getEntriesByType('navigation')[0]?.type === 'back_forward';
+const ownAddress = () => (typeof history.state?.kg === 'string' ? history.state.kg : '');
+const attempt = (async () => {
+  const att = await ask('attempted', returned ? { own: ownAddress() } : {});
+  if (att) try { history.replaceState({ kg: att.own || '' }, ''); } catch { /* the page still works */ }
+  return att;
+})();
+addEventListener('pageshow', (e) => { if (e.persisted) ask('attempted', { own: ownAddress() }); });
+
 async function main() {
   const t = await loadI18n('core');
   applyI18n(t);
-  const svg = reason === 'bedtime' ? ART.moon : reason === 'time' || reason === 'paused' ? ART.sun : reason === 'video' || reason === 'shorts' || reason === 'curated' ? ART.play : ART.leaf;
-  const doc = new DOMParser().parseFromString(svg.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml');
-  $('art').replaceChildren(document.importNode(doc.documentElement, true));
+  $('brand').textContent = APP_NAME;
 
-  const [status, att] = await Promise.all([getStatus(), ask('attempted')]);
+  const [status, att] = await Promise.all([getStatus(), attempt]);
   const videoId = reason === 'curated' && status?.canRequestVideo && validVideoID(params.get('video')) ? params.get('video') : null;
-  const site = videoId ? 'youtu.be/' + videoId : (att && att.host) || sanitizeHost(params.get('site'));
+  // P2-418 (G07): a search for help that a word list closed gets the same calm guidance as a helpline that did not load:
+  // no site, no "not for your age", no count. The address of the page does not say so.
+  const guide = reason === 'help' || (!!att?.help && reason !== 'handoff');
+  const site = reason === 'handoff' || guide ? '' : videoId ? 'youtu.be/' + videoId : (att && att.host) || sanitizeHost(params.get('site'));
   const targetUrl = videoId ? 'https://www.youtube.com/watch?v=' + videoId : att && att.url;
   const end = reason === 'homework' ? (status && status.homeworkEnd) || '' : status && status.bedtime ? status.bedtime.end : '';
   const until = (status && status.pausedUntil) || '';
 
   // P2-175: the values topics (yoga, the occult, horoscopes, Halloween, horror) have their own words, without helplines.
-  const words = reason === 'topic' && params.get('kind') === 'values' ? 'values' : reason;
-  $('title').textContent = t(`r_${words}_t`, { end, until });
+  const words = guide ? (reason === 'help' ? 'help' : 'urgent') : reason === 'topic' && ['values', 'family'].includes(params.get('kind')) ? params.get('kind') : reason;
+  // A saved block page can outlive its schedule. Omit a time we no longer know.
+  const heading = words === 'paused' && !until ? 'pauseNoTime'
+    : words === 'homework' && !end ? 'homeworkNoTime' : `r_${words}_t`;
+  const message = words === 'bedtime' && !end ? 'bedNoTime'
+    : words === 'paused' && !until ? 'pauseNoteNoTime' : `r_${words}_b`;
+  $('title').textContent = t(heading, { end, until });
   document.title = `${$('title').textContent} · ${APP_NAME}`;
-  $('body').textContent = videoId ? t('askVideo15') : t(`r_${words}_b`, { end, until });
+  $('body').textContent = videoId ? t('askVideo15') : t(message, { end, until });
   // P2-251 (the owner, 18 Nov): no helpline or crisis line on any child screen. At night, in a pause and on
   // the topic page: the emergency number for the country, under the words. Helpline sites stay unblocked.
-  if (words === 'topic' || reason === 'bedtime' || reason === 'paused') {
-    try { await setupEmergency($('sos'), t); } catch { /* the rest of the page still runs */ }
+  const direct = words === 'topic' || reason === 'bedtime' || reason === 'paused' || guide;
+  $('quietHelp').hidden = guide;
+  if (!direct) $('quietHelp').append($('sos'));
+  try { await setupEmergency($('sos'), t); } catch { /* keep the local text available */ }
+  if (guide) {
+    $('title').tabIndex = -1;
+    $('title').focus();
   }
   if (site) { $('site').hidden = false; $('site').replaceChildren(el('span', { class: 'bp-site', text: t('triedSite', { site }) })); }
 
+  if (guide) {
+    if (reason === 'help' && targetUrl) { $('retry').hidden = false; $('retryBtn').addEventListener('click', () => location.assign(targetUrl)); }
+    return;
+  }
   if (reason === 'bedtime') {
     $('bedTip').hidden = false;
   } else if (status) {
@@ -59,23 +80,31 @@ async function main() {
     if (list.length) { $('tiles').replaceChildren(bookmarkTiles(list, t)); $('next').hidden = false; }
   }
 
-  ask('blocked-shown', { reason, site });
-  setupAsk(t, status, site, targetUrl, videoId);
+  if (reason !== 'handoff' && !returned) ask('blocked-shown', { reason, site }); // Back to this page is not a new attempt
+  // P2-418: one page of a blocked site can be asked for on its own; the background says when, and why not.
+  const info = reason === 'parent' && site && !videoId && status && status.canRequest && !status.standalone ? await ask('page-info') : null;
+  const page = info && info.page && typeof info.page.path === 'string' ? info.page.path : '';
+  if (page) $('site').replaceChildren(el('span', { class: 'bp-site', text: t('triedSite', { site: shortPage(site + page) }) }));
+  else if (info && (info.why === 'whole' || info.why === 'moved')) { $('pageWhy').textContent = t(info.why === 'moved' ? 'pageMoved' : 'pageWhole'); $('pageWhy').hidden = false; }
+  setupAsk(t, status, site, targetUrl, videoId, !!page);
 }
+
+// A page's address for the child to read: one line at most.
+const shortPage = (s) => ([...s].length > 60 ? [...s].slice(0, 59).join('') + '…' : s);
 
 function sanitizeHost(h) {
   const v = String(h || '').toLowerCase();
   return /^[a-z0-9.-]{1,253}$/.test(v) && v.includes('.') ? v : '';
 }
 
-function setupAsk(t, status, site, targetUrl, videoId) {
+function setupAsk(t, status, site, targetUrl, videoId, page = false) {
   if (reason === 'bedtime') { $('ask').hidden = false; $('askBtn').hidden = true; $('bedAsk').hidden = false; return; }
   const paused = reason === 'paused' && !!(status && !status.standalone);
   const canAllow = ALLOWABLE.includes(reason) && !!site;
   if (!canAllow && !TIMED.includes(reason) && !paused && !videoId) return;
   $('ask').hidden = false;
-  if (videoId) setupRequest(t, { kind: 'video', videoId });
-  else if (!paused && status && status.canRequest) setupRequest(t, canAllow ? { kind: 'site', domain: site } : { kind: 'time' });
+  if (videoId) setupRequest(t, { kind: 'video', videoId }, targetUrl);
+  else if (!paused && status && status.canRequest) setupRequest(t, canAllow ? { kind: 'site', domain: site, ...(page ? { page: true } : {}) } : { kind: 'time' }, targetUrl);
   const btn = $('askBtn'), panel = $('askPanel');
   if (status && status.standalone && !status.hasPin) {
     btn.addEventListener('click', () => { showMsg('pinMsg', t('noPinYet')); btn.setAttribute('aria-expanded', 'true'); panel.hidden = false; $('pinForm').hidden = true; });
@@ -167,22 +196,116 @@ function setupAsk(t, status, site, targetUrl, videoId) {
 }
 
 // "Ask a parent" (P2-160): records a request for the parent page; no PIN. The answer shows under the button.
-function setupRequest(t, what) {
+function setupRequest(t, what, targetUrl) {
   const form = $('req'), btn = $('reqBtn');
   form.hidden = false;
+  if (what.page) { btn.dataset.i18n = 'askPage'; btn.textContent = t('askPage'); }
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (btn.disabled || btn.hidden) return;
     btn.disabled = true;
     const r = await ask('request', { ...what, note: $('reqNote').value.slice(0, 140) });
     if (r && r.ok) {
       showMsg('reqMsg', t('reqAsked'));
       $('reqNote').disabled = true;
       if (what.kind === 'video') watchVideoRequest(what.videoId);
+      followRequest(t, what, targetUrl);
       return;
     }
     btn.disabled = false;
     showMsg('reqMsg', t('reqFailed'), true);
   });
+  // P2-416: first ask what happened to this exact request today, so a reload or a second visit shows the
+  // answer and never sends the same request twice. An older agent answers nothing: the form stays as it was.
+  ask('request-state', what).then((st) => {
+    if (!st || !ANSWERS.includes(st.state) || $('reqNote').disabled) return;
+    showRequestState(t, what, st);
+    if (st.state === 'pending') followRequest(t, what, targetUrl);
+    if (what.kind === 'video' && (st.state === 'pending' || st.state === 'approved')) watchVideoRequest(what.videoId);
+  }, () => {});
+}
+
+// 'site' (P2-418): the child asked for one page and the parent opened the whole site instead.
+const ANSWERS = ['pending', 'approved', 'expired', 'declined', 'revoked', 'site'];
+
+// What the child reads for each answer. Waiting and "yes" are good news; "no" and an ended permission are
+// said plainly, without the stop colour: nothing went wrong, and the PIN box above still works.
+function showRequestState(t, what, st) {
+  // P2-418: a page the parent allowed opens here at once (or the whole site, when the parent chose that).
+  if (what.page && (st.state === 'approved' || st.state === 'site')) return goPage(t, what);
+  const open = st.state === 'expired' || st.state === 'none';
+  for (const node of [$('reqNote'), $('reqBtn'), $('req').querySelector('label')]) node.hidden = !open;
+  if ($('pageWhy').textContent) $('pageWhy').hidden = !open;
+  if (open) { $('reqNote').disabled = $('reqBtn').disabled = false; }
+  if (st.state === 'none') return hide('reqMsg');
+  const minutes = Math.max(1, Math.ceil((Number(st.remainingMs) || 0) / 60000));
+  const key = st.state === 'approved' ? 'reqYesVideo'
+    : st.state === 'pending' ? (what.kind === 'video' ? 'reqWaitingVideo' : 'reqWaiting')
+    : st.state === 'declined' ? 'reqNo' : st.state === 'revoked' ? 'reqRevoked' : what.page ? 'pageEnded' : 'reqEnded';
+  const p = $('reqMsg');
+  p.textContent = t(key, { n: minutes });
+  p.hidden = false;
+  p.classList.remove('kg-bad');
+  p.classList.toggle('kg-good', st.state === 'pending' || st.state === 'approved');
+}
+
+// While the tab is in view, look again every 10 seconds for 15 minutes, and at once when the child comes
+// back to the tab. A site the parent allowed opens once; if it is still blocked, the child can ask again.
+let following = false;
+function followRequest(t, what, targetUrl) {
+  if (following) return;
+  following = true;
+  const deadline = Date.now() + 15 * 60 * 1000;
+  let busy = false, timer = 0;
+  const stop = () => { following = false; clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+  async function check() {
+    if (Date.now() > deadline) return stop();
+    if (busy || document.visibilityState !== 'visible') return;
+    busy = true;
+    try {
+      const st = await ask('request-state', what);
+      if (!st || st.state === 'pending' || (st.state !== 'none' && !ANSWERS.includes(st.state))) return;
+      stop();
+      if (st.state !== 'none' || what.page) return showRequestState(t, what, st);
+      if (what.kind === 'site' && targetUrl && st.siteOpen === true) {
+        showMsg('reqMsg', t('granted'));
+        setTimeout(() => location.replace(targetUrl), 900);
+      } else if (what.kind === 'video') {
+        showRequestState(t, what, { state: 'expired' });
+        hide('reqMsg');
+      } else showRequestState(t, what, st);
+    } catch { /* look again on the next round */ } finally { busy = false; }
+  }
+  timer = setInterval(check, 10000);
+  document.addEventListener('visibilitychange', check);
+}
+
+// P2-418: open the page the parent allowed once. The background asks the agent again and checks today's rules
+// (pause, bedtime, homework and time win), then lets this tab, and only this tab, open that one address.
+let goingPage = false;
+async function goPage(t, what) {
+  if (goingPage) return;
+  goingPage = true;
+  let r = null;
+  try { r = await ask('page-go', { domain: what.domain }); } finally { goingPage = false; }
+  if (r && r.ok === true && typeof r.url === 'string' && /^https?:\/\//.test(r.url)) {
+    showMsg('reqMsg', t('granted'));
+    setTimeout(() => location.replace(r.url), 900);
+    return;
+  }
+  if (r && LIFTING.includes(r.wait)) {
+    location.replace('blocked.html?reason=' + encodeURIComponent(r.wait) + '&site=' + encodeURIComponent(what.domain));
+    return;
+  }
+  if (r && r.ok === false) return; // an adult has the browser now
+  if (r && r.state === 'cant') {
+    for (const node of [$('reqNote'), $('reqBtn'), $('req').querySelector('label'), $('pageWhy')]) node.hidden = true;
+    return showMsg('reqMsg', t('pageCant'));
+  }
+  if (r && typeof r.state === 'string' && r.state !== 'approved' && r.state !== 'site' && (r.state === 'none' || ANSWERS.includes(r.state))) {
+    return showRequestState(t, what, r);
+  }
+  showMsg('reqMsg', t('pinOffline'), true);
 }
 
 // Only the requesting, visible tab reopens. Always strip playlist, tracking
@@ -221,6 +344,7 @@ function watchLift() {
     if (busy || gone || Date.now() < liftHoldUntil) return;
     busy = true;
     try {
+      await attempt;
       const r = await ask('release', { reason });
       if (r && !r.url && 'finish' in r) renderFinish(r.finish);
       if (r && typeof r.url === 'string' && r.url) { gone = true; location.replace(r.url); }
@@ -239,6 +363,21 @@ function watchLift() {
   next();
   try { api.runtime.onMessage.addListener((m) => { if (m && m.type === 'kg:page:rules') check(); }); } catch { /* the timer still runs */ }
 }
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  const quiet = $('quietHelp'), panel = $('askPanel'), btn = $('askBtn');
+  if (quiet?.open && (!panel || panel.hidden || quiet.contains(e.target))) {
+    quiet.open = false;
+    quiet.querySelector('summary')?.focus();
+    return;
+  }
+  if (panel && !panel.hidden) {
+    panel.hidden = true;
+    btn?.setAttribute('aria-expanded', 'false');
+    btn?.focus();
+  }
+});
 
 main();
 watchLift();

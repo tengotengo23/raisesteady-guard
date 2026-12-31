@@ -109,7 +109,12 @@ func (s *Store) pruneTutor() {
 	cut, today := DayKey(now.AddDate(0, 0, -6)), DayKey(now)
 	for _, days := range s.data.Accounts {
 		for date, day := range days {
-			if (date < cut || date > today) && day != nil && day.Tutor != nil {
+			if date != today && day != nil && day.StudyUsed != 0 {
+				day.StudyUsed = 0
+				s.dirty = true
+			}
+			if (date < cut || date > today) && day != nil && (day.Tutor != nil || day.Study != nil) {
+				day.Study = nil
 				day.Tutor = nil
 				s.dirty = true
 			}
@@ -121,7 +126,8 @@ func (s *Store) ClearTutor(sid string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, day := range s.data.Accounts[sid] {
-		if day.Tutor != nil {
+		if day != nil && (day.Tutor != nil || day.Study != nil) {
+			day.Study = nil
 			day.Tutor = nil
 			s.dirty = true
 		}

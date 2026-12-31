@@ -1,12 +1,21 @@
+import { setupStudy } from './study.js';
 import { ask } from './page.js';
 import { lesson, skills } from './tutor.js';
 import { setupAudio } from './audiobook.js';
 import { applyI18n } from './i18n.js';
-import { exercise, homeworkPair, learningChoices, tilt } from './learn-data.js';
+import { setupThink } from './think.js';
+import { setupSpeak } from './speak.js';
+import { eraseSeen, seenExamples } from './seen.js';
+import { LEVER_ALONE, exercise, homeworkPair, learningChoices, tilt } from './learn-data.js';
+import { setupCooling } from './cooling.js';
 
 const $ = id => document.getElementById(id);
 const icons = {
+  study:'M4 4h16v12H10l-5 4v-4H3V4h1ZM8 9h8M8 12h5',
+  cool: 'M4 10h12v4a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 11h2a2 2 0 0 1 0 4h-2M8 3q1.5 1.5 0 3M12 3q1.5 1.5 0 3',
   audiobook: 'M3 15v-4a9 9 0 0 1 18 0v4M3 13h4v7H5a2 2 0 0 1-2-2zM21 13h-4v7h2a2 2 0 0 0 2-2zM10 10l5 3-5 3z',
+  shop:  'M5 9h14l-1 11H6zM9 9V7a3 3 0 0 1 6 0v2',
+  think: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3 11v1h6v-1a6 6 0 0 0-3-11z',
   lever: 'M2 11h20M8 19l4-7 4 7zM4 6h4v5H4zM16 6h4v5h-4z',
   math: 'M4 7h6M7 4v6M15 7h6M4 15l5 5M4 20l5-5M15 16h6M15 19h6',
   story: 'M3 16v-5a9 9 0 0 1 18 0v5M3 13h4v7H5a2 2 0 0 1-2-2zM21 13h-4v7h2a2 2 0 0 0 2-2z',
@@ -15,6 +24,14 @@ const icons = {
   bible: 'M12 7Q8 4 2 5v13q6-1 10 2 4-3 10-2V5q-6-1-10 2v13',
 };
 
+function syncCardOnline(link, item, t) {
+  if (!item.href) return;
+  const offline = navigator.onLine === false;
+  link.dataset.offline = offline ? '1' : '0';
+  const note = link.querySelector('small');
+  if (note) note.textContent = offline ? t('libraryOfflineNote') : t(item.note, { n: item.minutes });
+}
+
 function card(t, item, open) {
   const link = document.createElement(item.href ? 'a' : 'button');
   link.className = 'learn-card';
@@ -22,6 +39,13 @@ function card(t, item, open) {
   if (item.href) {
     link.href = item.href;
     link.rel = 'noreferrer';
+    link.addEventListener('click', (e) => {
+      if (navigator.onLine === false) {
+        e.preventDefault();
+        const notice = $('learnNotice');
+        if (notice) { notice.textContent = t('libraryOffline'); notice.hidden = false; }
+      }
+    });
   } else {
     link.type = 'button';
     link.setAttribute('aria-haspopup', 'dialog');
@@ -40,6 +64,7 @@ function card(t, item, open) {
   const note = document.createElement('small');
   note.textContent = item.href ? t(item.note, { n: item.minutes }) : t(item.kind + 'Note');
   link.append(icon, type, title, note);
+  syncCardOnline(link, item, t);
   return link;
 }
 
@@ -47,34 +72,97 @@ function setupLever(t) {
   const slider = $('leverDistance');
   const beam = $('leverBeam');
   const buttons = $('lever').querySelectorAll('[data-predict]');
+  const stepButtons = $('lever').querySelectorAll('[data-step]');
+  const doorButtons = $('lever').querySelectorAll('[data-door]');
+  const alone = $('leverAlone'), answer = $('leverAnswer'), feedback = $('leverFeedback');
+  const seen = seenExamples();
+  const problem = i => LEVER_ALONE[i % LEVER_ALONE.length];
+  const name = i => 'lever:' + problem(i).join('x');
+  let turn = 0, errors = 0, young = false;
+  function newProblem() {
+    const open = LEVER_ALONE.findIndex((_, i) => !seen.has(name(turn + i)));
+    if (open > 0) turn += open;
+    const [blocks, space] = problem(turn);
+    errors = 0;
+    $('leverAsk').textContent = t('leverAsk', { blocks, space });
+    answer.value = feedback.textContent = '';
+    answer.readOnly = false;
+  }
   function place() {
     const n = slider.valueAsNumber;
     $('leverCount').textContent = n;
     $('leverBlock').setAttribute('x', 168 + 30 * n);
     $('leverDiagram').setAttribute('aria-label', t('diagram', { n }));
+    $('leverCloser').disabled = n <= 1;
+    $('leverFarther').disabled = n >= 5;
     beam.removeAttribute('class');
     for (const b of buttons) b.disabled = false;
     $('leverResult').textContent = '';
+    $('leverTable').hidden = true;
     $('leverTry').hidden = true;
+    $('leverDoorNote').hidden = true;
+    $('leverDoorNote').textContent = '';
+    for (const b of doorButtons) b.disabled = false;
+    $('leverReal').hidden = true;
+    $('leverReal').open = false;
   }
   slider.addEventListener('input', place);
+  for (const b of stepButtons) b.addEventListener('click', () => {
+    const next = Math.max(1, Math.min(5, slider.valueAsNumber + Number(b.dataset.step)));
+    if (next === slider.valueAsNumber) return;
+    slider.value = String(next);
+    place();
+  });
+  for (const b of doorButtons) b.addEventListener('click', () => {
+    const note = $('leverDoorNote');
+    const right = b.dataset.door === 'handle';
+    note.textContent = t(right ? 'doorRight' : 'doorRetry');
+    note.hidden = false;
+    if (right) for (const d of doorButtons) d.disabled = true;
+  });
   for (const button of buttons) button.addEventListener('click', () => {
     const n = slider.valueAsNumber;
     const result = tilt(n);
     const side = result === 0 ? 'balance' : result < 0 ? 'left' : 'right';
     beam.setAttribute('class', side);
     const comparison = result === 0 ? '=' : result < 0 ? '>' : '<';
-    const prediction = Number(button.dataset.predict) === result ? 'matched' : 'surprise';
-    const explanation = t(side) + ' · 2 × 2 ' + comparison + ' 1 × ' + n;
-    $('leverResult').textContent = t(prediction) + ' ' + explanation;
+    const matched = Number(button.dataset.predict) === result;
+    const sum = document.createElement('span');
+    sum.className = 'lever-sum'; // the comparison stays on one line
+    sum.textContent = '2 × 2 ' + comparison + ' 1 × ' + n;
+    $('leverResult').replaceChildren(t(matched ? 'matched' : 'surprise') + ' ' + t(side) + ' · ', sum);
     $('leverDiagram').setAttribute('aria-label', t('diagram', { n }) + ' ' + t(side));
+    $('leverRightSpaces').textContent = n;
+    $('leverRightEffect').textContent = n;
+    $('leverTable').hidden = false;
+    if (!matched) $('leverHint').open = true; // a hint right after a mistake
     $('leverTry').hidden = false;
+    $('leverReal').hidden = result !== 0;
     for (const b of buttons) b.disabled = true;
+    if (alone.hidden && !young) { alone.hidden = false; newProblem(); } // multiplying is for ages 6 and up
     slider.focus();
   });
-  return () => {
+  alone.addEventListener('submit', (e) => {
+    e.preventDefault();
+    if (answer.readOnly) { turn++; newProblem(); answer.focus(); return; }
+    if (!alone.checkValidity()) return;
+    const [blocks, space] = problem(turn);
+    if (Number(answer.value) !== blocks * space) {
+      errors++;
+      feedback.textContent = t('leverWrong', { blocks, space });
+      answer.select();
+      return;
+    }
+    const id = name(turn);
+    feedback.textContent = t(errors ? 'th_later' : seen.has(id) ? 'th_seen' : 'th_first') + ' ' + t('leverNext');
+    seen.add(id);
+    answer.readOnly = true;
+  });
+  return band => {
+    young = band === '3-5';
     slider.value = 3;
     $('leverHint').open = false;
+    alone.hidden = true;
     place();
   };
 }
@@ -175,8 +263,10 @@ function setupMath(t) {
       (solo ? again : next).focus();
     } else {
       errors++;
-      if (plan && !solo && current.mistake) explain(t(current.mistake(value)));
-      else feedback.textContent = t('retry') + (level ? ' ' + t(current.hint + level) : '');
+      if (!solo && current.mistake) {
+        if (plan) explain(t(current.mistake(value)));
+        else feedback.textContent = t(current.mistake(value)) + (level ? ' ' + t(current.hint + level) : '');
+      } else feedback.textContent = t('retry') + (level ? ' ' + t(current.hint + level) : '');
       support.hidden = !solo || !plan;
       field.select();
     }
@@ -203,24 +293,55 @@ function setupMath(t) {
 export function setupLearning(t) {
   const shelf = $('learn'), dialog = $('lesson');
   applyI18n(t, shelf);
-  const resetLever = setupLever(t), resetMath = setupMath(t), openBook = setupAudio(t);
-  let current;
+  const startStudy = setupStudy(t,dialog, async ()=>{
+    const r=await fetch(new URL('../data/topics.json',import.meta.url));
+    if(!r.ok)throw Error('Study topics unavailable');
+    return r.json();
+  });
+  const resetLever = setupLever(t), resetMath = setupMath(t), openBook = setupAudio(t), resetCool = setupCooling(t, ask), openThink = setupThink(t, ask);
+  const speak = setupSpeak(t, t.lang);
+  let current, activeState, inUse = false, currentLinks = [];
+  const syncNetwork = () => {
+    for (const { link, item } of currentLinks) syncCardOnline(link, item, t);
+    const notice = $('learnNotice');
+    if (notice && navigator.onLine !== false) { notice.hidden = true; notice.textContent = ''; }
+  };
+  window.addEventListener('online', syncNetwork);
+  window.addEventListener('offline', syncNetwork);
+  dialog.addEventListener('close', () => { inUse = false; });
   return state => {
+    activeState=state;
+    eraseSeen(state?.lessonsErased);
     const items = learningChoices(state);
     const band = state?.config?.ageBand;
-    const key = band + '/' + !!state?.tutor + '/' + items.map(item => item.kind).join('/');
+    if(state?.study && items.length && !state.timeOver) items.unshift({kind:'study',title:'study'});
+    const key = band + '/' + state?.study?.version + '/' + !!state?.study?.online + '/' + !!state?.tutor + '/' + items.map(item => item.kind).join('/');
     if (key === current) return; // A clock refresh must not reset a child's work.
     current = key;
     if (dialog.open) dialog.close();
     shelf.hidden = items.length === 0;
     function open(kind) {
-      for (const panel of dialog.querySelectorAll('section')) panel.hidden = panel.id !== kind;
+      if (dialog.open) return;
+      // The browser reports a closed lesson a moment later, and each lesson clears itself then: wait for that first.
+      if (inUse) { dialog.addEventListener('close', () => { if (key === current) open(kind); }, { once: true }); return; }
+      inUse = true;
+      for (const panel of dialog.querySelectorAll('section')) panel.hidden = panel.id !== (kind === 'shop' ? 'think' : kind);
       $('lessonTitle').textContent = t(kind);
-      if (kind === 'lever') resetLever();
+      if (kind === 'study') startStudy(activeState);
+      if (kind === 'lever') resetLever(band);
       if (kind === 'math') resetMath(band, state.tutor === true);
+      if (kind === 'cool') resetCool(band, state.tutor === true);
+      if (kind === 'shop' || kind === 'think') openThink(kind, state.tutor === true, band);
+      // The child sees what the family sees; the maths lesson says it in its own panel.
+      $('lessonPrivacy').hidden = !(state.tutor === true && ['cool', 'shop', 'think'].includes(kind));
+      speak(['lever', 'math', 'cool', 'shop', 'think'].includes(kind) ? dialog.querySelector('section:not([hidden])') : null);
       dialog.showModal();
       if (kind === 'audiobook') openBook();
     }
-    $('learnCards').replaceChildren(...items.map(item => card(t, item, open)));
+    const cards = items.map(item => card(t, item, open));
+    currentLinks = items.map((item, i) => ({ item, link: cards[i] })).filter(({ item }) => !!item.href);
+    const notice = $('learnNotice');
+    if (notice && navigator.onLine !== false) { notice.hidden = true; notice.textContent = ''; }
+    $('learnCards').replaceChildren(...cards);
   };
 }

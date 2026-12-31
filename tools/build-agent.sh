@@ -7,6 +7,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 AG="$ROOT/agent"
+node "$ROOT/tools/build-study.mjs"
+source "$ROOT/tools/family-build.sh"
 DATA="$AG/internal/core/data"
 WEB="$AG/internal/api/web"
 DIST="$ROOT/dist"
@@ -34,7 +36,7 @@ done
 [ -f "$ROOT/ext/ui/tokens.css" ] || { echo "missing ext/ui/tokens.css"; exit 1; }
 cp "$ROOT/ext/ui/tokens.css" "$WEB/tokens.css"
 
-VERSION="${KG_VERSION:-0.7.3}"
+VERSION="${KG_VERSION:-0.9.0}"
 if git -C "$ROOT" rev-parse --short HEAD >/dev/null 2>&1; then
   VERSION="$VERSION+$(git -C "$ROOT" rev-parse --short HEAD)"
 fi
@@ -63,7 +65,7 @@ if [ "${KG_WINRES:-0}" = 1 ]; then
     --copyright "Nexodyne Ltd. GPL-3.0" --icon "$ROOT/ext/icons/icon-128.png"
 fi
 for arch in amd64 arm64; do
-  GOOS=windows GOARCH=$arch go build -trimpath -ldflags "-s -w -X raisesteady-guard/agent/internal/api.TutorKey=${KG_TUTOR_KEY:-off} -X raisesteady-guard/agent/internal/api.TutorAccountURL=${KG_TUTOR_ACCOUNT:-} -X main.version=$VERSION" \
+  GOOS=windows GOARCH=$arch go build -trimpath -ldflags "-s -w -X raisesteady-guard/agent/internal/api.TutorKey=${KG_TUTOR_KEY} -X raisesteady-guard/agent/internal/api.TutorAccountURL=${KG_TUTOR_ACCOUNT} -X main.version=$VERSION" \
     -o "$DIST/raisesteady-guard-agent-$arch.exe" .
 done
 ls -l "$DIST"/raisesteady-guard-agent-*.exe

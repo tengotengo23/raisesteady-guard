@@ -40,6 +40,8 @@ function nameFor(nav) {
 
 test('each protected browser reports its own name', () => {
   assert.equal(nameFor({ userAgent: CHROME }), 'chrome');
+  assert.equal(nameFor({ userAgent: CHROME, userAgentData: { brands: [{ brand: 'Chromium' }, { brand: 'Google Chrome' }] } }), 'chrome');
+  assert.equal(nameFor({ userAgent: CHROME, userAgentData: { brands: [{ brand: 'Chromium' }] } }), 'chromium');
   assert.equal(nameFor({ userAgent: 'Mozilla/5.0 (X11; Linux x86_64; rv:132.0) Gecko/20100101 Firefox/132.0' }), 'firefox');
   assert.equal(nameFor({ userAgent: CHROME + ' Edg/131.0.0.0' }), 'edge');
   assert.equal(nameFor({ userAgent: CHROME, brave: {} }), 'brave');

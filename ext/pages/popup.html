@@ -11,16 +11,31 @@
 </head>
 <body>
 <main class="pp kg-stack">
-  <h1 id="name"></h1>
+  <h1 id="name" class="kg-brand"></h1>
+  <details id="quietHelp" class="local-help">
+    <summary data-i18n="quietTitle"></summary>
+    <p data-i18n="quietBody"></p>
+    <section id="sos" class="bp-sos" hidden>
+      <p id="sosLine" class="bp-help" aria-live="polite"></p>
+      <label class="bp-sos-pick"><span data-i18n="sosCountry"></span> <select id="sosCountry" class="kg-input"></select></label>
+    </section>
+  </details>
+  <div id="statusNotice" class="kg-note">
+    <span id="statusText" role="status" data-i18n="statusWait"></span>
+    <button type="button" id="retryStatus" class="kg-btn kg-ghost" hidden data-i18n="helpRetry"></button>
+  </div>
+  <div id="pc" hidden><p class="kg-note" id="pcMode"></p>
+    <button class="kg-btn kg-sun" id="backChild" data-i18n="pcBack" hidden></button>
+  </div>
   <p id="finishTime" class="kg-note" hidden></p>
-  <section aria-labelledby="ppTime">
+  <section hidden aria-labelledby="ppTime">
     <h2 id="ppTime" class="kg-small kg-muted" data-i18n="timeLeftTitle"></h2>
     <div class="nt-time-row"><b data-i18n="browsing"></b><span id="browseLeft"></span></div>
     <div id="browseMeter" class="kg-meter" role="presentation"><i></i></div>
-    <div class="nt-time-row" style="margin-top:12px"><b data-i18n="videos"></b><span id="videoLeft"></span></div>
+    <div class="nt-time-row"><b data-i18n="videos"></b><span id="videoLeft"></span></div>
     <div id="videoMeter" class="kg-meter" role="presentation"><i></i></div>
   </section>
-  <section aria-labelledby="ppOn">
+  <section hidden aria-labelledby="ppOn">
     <h2 id="ppOn" class="kg-small kg-muted" data-i18n="whatsOn"></h2>
     <ul id="list" class="pp-list"></ul>
   </section>
@@ -30,7 +45,7 @@
   <p id="honestPlayback" class="kg-small kg-muted" hidden data-i18n="honestPlayback"></p>
   <p id="honestSearches" class="kg-small kg-muted" hidden data-i18n="honestSearches"></p>
   <p class="kg-small kg-muted" data-i18n="privacy"></p>
-  <p><a id="parent" class="kg-btn kg-ghost" href="#" target="_blank" rel="noopener" data-i18n="parentLink"></a></p>
+  <p><a id="parent" hidden class="kg-btn kg-ghost" href="#" target="_blank" rel="noopener" data-i18n="parentLink"></a></p>
 </main>
 </body>
 </html>

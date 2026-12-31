@@ -207,10 +207,28 @@ func TestProcessesVerifyThatBrowsersSeeOurPolicies(t *testing.T) {
 	}
 }
 
+func TestOldFirefoxDNSLockIsVisibleWithoutChangingIt(t *testing.T) {
+	f := FS{Root: t.TempDir()}
+	const file = "etc/firefox/policies/policies.json"
+	const body = `{"policies":{"DNSOverHTTPS":{"Enabled":true,"Locked":true,"ProviderURL":"` + core.DoHTemplate + `"}}}`
+	write(t, f.Root, file, body)
+	if !f.FirefoxFamilyLock() {
+		t.Fatal("missed a locked family resolver")
+	}
+	if got, err := os.ReadFile(f.path(file)); err != nil || string(got) != body {
+		t.Fatal("modified an unowned setting")
+	}
+	write(t, f.Root, file, strings.Replace(body, core.DoHTemplate, "https://example.test/dns", 1))
+	if f.FirefoxFamilyLock() {
+		t.Fatal("another provider is not Guard's family filter")
+	}
+}
+
 func TestDetectBrowsers(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "etc/passwd", passwd)
 	write(t, root, "opt/google/chrome/chrome", "")
+	write(t, root, "snap/chromium/current/chrome", "")
 	write(t, root, "usr/lib64/firefox/firefox", "")
 	write(t, root, "var/lib/flatpak/app/org.mozilla.firefox/current", "")
 	write(t, root, "var/lib/flatpak/app/com.google.Chrome/current", "")
@@ -228,8 +246,11 @@ func TestDetectBrowsers(t *testing.T) {
 			uns = append(uns, f.ID+"@"+f.Path+"@"+f.ProfileSID)
 		}
 	}
-	if strings.Join(sup, ",") != "Google Chrome,Firefox,Firefox (Flatpak)" {
+	if strings.Join(sup, ",") != "Google Chrome,Chromium (snap),Firefox,Firefox (Flatpak)" {
 		t.Errorf("supported = %v", sup)
+	}
+	if len(found) < 2 || found[0].ID != "chrome" || found[1].ID != "chromium" {
+		t.Error("a Chromium report must not confirm Chrome")
 	}
 	wantU := []string{
 		"chrome-other@/var/lib/flatpak/app/com.google.Chrome@",

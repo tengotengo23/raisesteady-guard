@@ -8,8 +8,11 @@ import (
 	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +21,7 @@ import (
 	"raisesteady-guard/agent/internal/core"
 	"raisesteady-guard/agent/internal/detect"
 	"raisesteady-guard/agent/internal/guard"
+	"raisesteady-guard/agent/internal/policy"
 )
 
 // FS reads the system files below Root ("/" in use).
@@ -249,12 +253,61 @@ func flatpakInfo(lines []string) (id string, system bool) {
 }
 
 // Expect is the policy files we wrote, by browser (chrome, chromium, edge,
-// brave, firefox): relative path -> SHA-256 of the content.
+// brave, firefox) and for the Firefox Flatpak (firefoxFlatpak): relative path ->
+// SHA-256 of the content.
 type Expect map[string]map[string]string
 
 // FirefoxFlatpakFiles is the program folder of the Firefox Flatpak installed
 // for the whole computer.
 const FirefoxFlatpakFiles = "var/lib/flatpak/app/org.mozilla.firefox/current/active/files/lib/firefox"
+
+// firefoxFlatpak is the path that Processes gives this Firefox, and its id in
+// Expect: it finds its rules in a place of its own in its sandbox.
+const (
+	firefoxFlatpak      = "flatpak:org.mozilla.firefox"
+	firefoxFlatpakRules = "app/etc/firefox/policies/policies.json"
+)
+
+// firefoxFlatpakPrograms lists the programs of this Firefox. An update moves
+// the folder of a version that is still running to .removed.
+func (f FS) firefoxFlatpakPrograms() (out []os.FileInfo) {
+	dirs := []string{f.path(FirefoxFlatpakFiles)}
+	for _, p := range []string{
+		"var/lib/flatpak/app/org.mozilla.firefox/*/*/*/files/lib/firefox",
+		"var/lib/flatpak/.removed/org.mozilla.firefox-*/files/lib/firefox",
+	} {
+		more, _ := filepath.Glob(f.path(p))
+		dirs = append(dirs, more...)
+	}
+	for _, dir := range dirs {
+		des, _ := os.ReadDir(dir)
+		for _, d := range des {
+			if fi, err := os.Stat(filepath.Join(dir, d.Name())); err == nil && fi.Mode().IsRegular() {
+				out = append(out, fi)
+			}
+		}
+	}
+	return out
+}
+
+// seesOurFlatpakRules reports whether the sandbox of a Firefox Flatpak shows
+// it the rules file that we wrote. Flatpak takes a folder in the person's home
+// before the computer's, so only the very same file counts: a copy may be newer
+// than this Firefox, and a link leads elsewhere inside than it does out here.
+func (f FS) seesOurFlatpakRules(pidDir, ours string) bool {
+	p := f.path(filepath.Join(pidDir, "root"))
+	var seen os.FileInfo
+	for _, name := range strings.Split(firefoxFlatpakRules, "/") {
+		p = filepath.Join(p, name)
+		fi, err := os.Lstat(p)
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+		seen = fi
+	}
+	fi, err := os.Lstat(f.path(ours))
+	return err == nil && os.SameFile(seen, fi)
+}
 
 type rawProc struct {
 	guard.Proc
@@ -269,7 +322,8 @@ type rawProc struct {
 // computer's mount namespace or reads our exact file through
 // /proc/<pid>/root. Otherwise (the files hidden by a private mount, for
 // example) its path becomes "unverified:<path>" and it is closed. A process
-// claiming to be the Firefox Flatpak must run that Flatpak's own program.
+// claiming to be the Firefox Flatpak must run that Flatpak's own program and
+// find our rules in its sandbox; the sandbox's own tools are no browsers.
 func (f FS) Processes(exp Expect) ([]guard.Proc, error) {
 	ents, err := os.ReadDir(f.path("proc"))
 	if err != nil {
@@ -277,27 +331,24 @@ func (f FS) Processes(exp Expect) ([]guard.Proc, error) {
 	}
 	var ffFiles []os.FileInfo
 	ffLoaded := false
-	genuineFirefoxFlatpak := func(pidDir string) bool {
-		if !ffLoaded {
-			ffLoaded = true
-			if des, err := os.ReadDir(f.path(FirefoxFlatpakFiles)); err == nil {
-				for _, d := range des {
-					if fi, err := os.Stat(filepath.Join(f.path(FirefoxFlatpakFiles), d.Name())); err == nil && fi.Mode().IsRegular() {
-						ffFiles = append(ffFiles, fi)
-					}
-				}
-			}
-		}
+	// inFirefoxFlatpak says what a process of that sandbox runs: Firefox, or
+	// something that an administrator installed (the sandbox's starter, the
+	// proxy for its messages, the shell of its start script).
+	inFirefoxFlatpak := func(pidDir string) (firefox, tool bool) {
 		exe, err := os.Stat(f.path(filepath.Join(pidDir, "exe")))
 		if err != nil {
-			return false
+			return false, false
+		}
+		if !ffLoaded {
+			ffLoaded = true
+			ffFiles = f.firefoxFlatpakPrograms()
 		}
 		for _, fi := range ffFiles {
 			if os.SameFile(exe, fi) {
-				return true
+				return true, false
 			}
 		}
-		return false
+		return false, fromAdministrator(exe)
 	}
 	var all []rawProc
 	byPID := map[uint32]*rawProc{}
@@ -327,14 +378,19 @@ func (f FS) Processes(exp Expect) ([]guard.Proc, error) {
 		p := strings.TrimSuffix(exe, " (deleted)")
 		// .flatpak-info is written by whoever made the process's root, so it is
 		// only a claim: the Firefox Flatpak counts only when the program is that
-		// Flatpak's own file; any other claim keeps the program path next to it
-		// (a claim of a browser id closes it, a claim of anything else changes nothing).
+		// Flatpak's own file, and a tool of its sandbox is judged like any other
+		// program. Any other claim keeps the program path next to it (a claim of
+		// a browser id closes it, a claim of anything else changes nothing).
 		if info := f.lines(filepath.Join(dir, "root", ".flatpak-info")); len(info) > 0 {
 			id, system := flatpakInfo(info)
+			firefox, tool := false, false
+			if system && id == "org.mozilla.firefox" {
+				firefox, tool = inFirefoxFlatpak(dir)
+			}
 			switch {
-			case id == "" || strings.Contains(id, ":"):
-			case system && id == "org.mozilla.firefox" && genuineFirefoxFlatpak(dir):
-				p = "flatpak:" + id
+			case id == "" || strings.Contains(id, ":") || tool:
+			case firefox:
+				p = firefoxFlatpak
 			default:
 				p = "flatpak-claim:" + id + ":" + p
 			}
@@ -349,21 +405,32 @@ func (f FS) Processes(exp Expect) ([]guard.Proc, error) {
 	for i := range all {
 		p := &all[i]
 		if id := guard.LinuxSupportedID(p.Path); id != "" && len(exp) > 0 && !f.verified(p, byPID, hostNS, id, exp) {
-			p.Path = "unverified:" + p.Path
+			p.Path = unverified + p.Path
 		}
 		out = append(out, p.Proc)
 	}
 	return out, nil
 }
 
+// unverified marks the path of a browser that does not see our policy files.
+const unverified = "unverified:"
+
+// Unverified reports whether Processes marked p so.
+func Unverified(p guard.Proc) bool { return strings.HasPrefix(p.Path, unverified) }
+
 func (f FS) verified(p *rawProc, byPID map[uint32]*rawProc, hostNS, id string, exp Expect) bool {
 	if parent := byPID[p.ppid]; parent != nil && guard.LinuxSupportedID(parent.Path) == id {
 		return true // a child process of the browser (its sandbox, its tabs)
 	}
-	if strings.HasPrefix(p.Path, "flatpak:") {
-		return true // checked above: the Flatpak's own program
-	}
 	dir := filepath.Join("proc", strconv.FormatUint(uint64(p.PID), 10))
+	if p.Path == firefoxFlatpak {
+		for ours := range exp[firefoxFlatpak] {
+			if !f.seesOurFlatpakRules(dir, ours) {
+				return false
+			}
+		}
+		return true // or nothing written for it yet
+	}
 	if ns, err := os.Readlink(f.path(filepath.Join(dir, "ns", "mnt"))); err == nil && hostNS != "" && ns == hostNS {
 		return true // sees the computer's own files
 	}
@@ -387,25 +454,51 @@ func sum(b []byte) string {
 	return hex.EncodeToString(h[:])
 }
 
+// browserOf returns the id of the browser that reads a policy file.
+func browserOf(p string) string {
+	switch {
+	case strings.HasPrefix(p, "etc/opt/chrome/"):
+		return "chrome"
+	case strings.HasPrefix(p, "etc/chromium/"), strings.HasPrefix(p, "etc/chromium-browser/"):
+		return "chromium"
+	case strings.HasPrefix(p, "etc/opt/edge/"):
+		return "edge"
+	case strings.HasPrefix(p, "etc/brave/"):
+		return "brave"
+	case strings.HasPrefix(p, "etc/opt/yandex/browser/"):
+		return "yandex"
+	case strings.HasPrefix(p, "etc/firefox/"), strings.HasPrefix(p, "etc/firefox-esr/"):
+		return "firefox"
+	}
+	return ""
+}
+
+// ClosedFor turns policy files and the folder that is closed above each into
+// browser ids and folders. Unlike a running program (see Processes), the
+// Firefox Flatpak has the same id as every other Firefox here.
+func ClosedFor(files map[string]string) map[string]string {
+	out := map[string]string{}
+	for _, p := range slices.Sorted(maps.Keys(files)) {
+		id := browserOf(p)
+		if id == "" && strings.Contains(p, "org.mozilla.firefox") {
+			id = "firefox"
+		}
+		if id != "" && out[id] == "" {
+			out[id] = files[p]
+		}
+	}
+	return out
+}
+
 // ExpectFrom groups the written policy files by browser.
 func ExpectFrom(written map[string]string) Expect {
 	exp := Expect{}
 	for p, h := range written {
-		id := ""
-		switch {
-		case strings.HasPrefix(p, "etc/opt/chrome/"):
-			id = "chrome"
-		case strings.HasPrefix(p, "etc/chromium/"), strings.HasPrefix(p, "etc/chromium-browser/"):
-			id = "chromium"
-		case strings.HasPrefix(p, "etc/opt/edge/"):
-			id = "edge"
-		case strings.HasPrefix(p, "etc/brave/"):
-			id = "brave"
-		case strings.HasPrefix(p, "etc/opt/yandex/browser/"):
-			id = "yandex"
-		case strings.HasPrefix(p, "etc/firefox/"), strings.HasPrefix(p, "etc/firefox-esr/"):
-			id = "firefox"
-		default:
+		id := browserOf(p)
+		if strings.Contains(p, "/org.mozilla.firefox.systemconfig/") {
+			id = firefoxFlatpak
+		}
+		if id == "" {
 			continue
 		}
 		if exp[id] == nil {
@@ -416,16 +509,49 @@ func ExpectFrom(written map[string]string) Expect {
 	return exp
 }
 
+// FirefoxFamilyLock checks for a legacy or independently installed policy.
+// The provider alone is not proof of ownership. Never modify it here.
+func (f FS) FirefoxFamilyLock() bool {
+	for _, target := range policy.LinuxTargets() {
+		if !target.Firefox {
+			continue
+		}
+		paths := target.Paths
+		for path, required := range target.IfPresent {
+			if f.exists(required) {
+				paths = append(paths, path)
+			}
+		}
+		for _, path := range paths {
+			var doc struct {
+				Policies struct {
+					DNSOverHTTPS struct {
+						Enabled, Locked bool
+						ProviderURL     string
+					}
+				}
+			}
+			if b, err := os.ReadFile(f.path(path)); err == nil && json.Unmarshal(b, &doc) == nil {
+				dns := doc.Policies.DNSOverHTTPS
+				if dns.Enabled && dns.Locked && dns.ProviderURL == core.DoHTemplate {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // Installed browsers ----------------------------------------------------------
 
 var supportedInstalls = []struct{ Path, Name, ID string }{
 	{"/opt/google/chrome/chrome", "Google Chrome", "chrome"},
 	{"/opt/google/chrome-beta/chrome", "Google Chrome Beta", "chrome"},
 	{"/opt/google/chrome-unstable/chrome", "Google Chrome Dev", "chrome"},
-	{"/usr/lib/chromium/chromium", "Chromium", "chrome"},
-	{"/usr/lib64/chromium-browser/chromium-browser", "Chromium", "chrome"},
-	{"/usr/lib/chromium-browser/chromium-browser", "Chromium", "chrome"},
-	{"/snap/chromium/current", "Chromium (snap)", "chrome"},
+	{"/usr/lib/chromium/chromium", "Chromium", "chromium"},
+	{"/usr/lib64/chromium-browser/chromium-browser", "Chromium", "chromium"},
+	{"/usr/lib/chromium-browser/chromium-browser", "Chromium", "chromium"},
+	{"/snap/chromium/current", "Chromium (snap)", "chromium"},
 	{"/opt/microsoft/msedge/msedge", "Microsoft Edge", "edge"},
 	{"/opt/microsoft/msedge-beta/msedge", "Microsoft Edge Beta", "edge"},
 	{"/opt/microsoft/msedge-dev/msedge", "Microsoft Edge Dev", "edge"},

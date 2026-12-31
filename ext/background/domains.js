@@ -1,4 +1,5 @@
 // Small host helpers shared by the background modules. Pure functions.
+import { sensitiveRoute } from './searches.js';
 
 /** Host of an http(s) URL without a leading "www.", lower case; null for other schemes. */
 export function hostOf(url) {
@@ -93,4 +94,15 @@ export function urlKey(url) {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     return `${u.protocol}//${u.host.toLowerCase()}${u.pathname}`;
   } catch { return null; }
+}
+
+/**
+ * What the page check remembers for the day when it closes one page: its address without the query. Null when the
+ * query picks the page (a search, a video, a page of a big mixed site): the address without it would close them all,
+ * so nothing is remembered and the check runs again on each load (P2-418).
+ */
+export function contentKey(url) {
+  const host = hostOf(url);
+  if (!host || sensitiveRoute(url) || (isMixedHost(host) && new URL(url).search)) return null;
+  return urlKey(url);
 }

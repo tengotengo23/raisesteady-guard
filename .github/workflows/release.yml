@@ -1,6 +1,9 @@
 # Release: build the agent and the installer on Windows, the extension zips and
 # the Linux packages (.deb, .rpm, .tar.gz) on Linux, the Android app (APK), sign the Windows files through SignPath Foundation once signing is set
-# up, and publish a GitHub release with them.
+# up, update the published 0.7.3 to these very files on clean computers (upgrade.yml), and make a
+# draft release with them. A draft is offered to nobody. Only tools/sign-update.mjs publishes it, on
+# the owner's computer: it checks all of this again, attaches the signed update feed and then makes
+# the release public, so that installed copies never meet a release without its feed.
 #
 # Runs on a version tag (v0.1.0), or by hand (Actions, release, Run workflow)
 # for a tag that already exists.
@@ -23,7 +26,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag to build and publish, for example v0.1.0"
+        description: "Existing tag to build and draft, for example v0.1.0"
         required: true
 
 permissions:
@@ -34,7 +37,7 @@ env:
   SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' }}
 
 jobs:
-  # Build and sign with read-only tokens; only the publish job may write.
+  # Build, sign and test with read-only tokens; only the draft job may write.
   windows:
     runs-on: windows-latest
     timeout-minutes: 60
@@ -60,15 +63,18 @@ jobs:
       - name: Version from the tag
         run: |
           v="${TAG#v}"
-          grep -q "\"version\": \"$v\"" ext/manifest.json || { echo "ext/manifest.json version is not $v"; exit 1; }
+          grep -qF "\"version\": \"$v\"" ext/manifest.json || { echo "ext/manifest.json version is not $v"; exit 1; }
           echo "KG_VERSION=$v" >> "$GITHUB_ENV"
 
       - name: Install NSIS
         shell: pwsh
-        run: choco install nsis -y --no-progress
+        run: choco install nsis --version=3.11 -y --no-progress
 
       - name: Build and test the agent, with the Windows file details
         run: KG_WINRES=1 bash tools/build-agent.sh
+
+      - name: The program names exactly this source
+        run: node tools/program-source.mjs dist/raisesteady-guard-agent-*.exe
 
       - name: Upload the agent for signing
         id: agent-unsigned
@@ -123,7 +129,7 @@ jobs:
         if: env.SIGN == 'true'
         run: cp dist/signed-installer/RaiseSteadyGuardSetup.exe dist/RaiseSteadyGuardSetup.exe
 
-      - name: Keep the installer for the publish job
+      - name: Keep the installer for the tests and the release
         uses: actions/upload-artifact@v4
         with:
           name: windows-files
@@ -146,14 +152,15 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Build the extension zips
         run: |
-          grep -q "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
+          grep -qF "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
           node tools/build-ext.mjs
+          python3 tools/check-store-payloads.py
 
-      - name: Keep the zips for the publish job
+      - name: Keep the zips for the release
         uses: actions/upload-artifact@v4
         with:
           name: extension-files
@@ -185,8 +192,11 @@ jobs:
 
       - name: Build and test the Linux program and packages
         run: |
-          grep -q "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
+          grep -qF "\"version\": \"${TAG#v}\"" ext/manifest.json || { echo "ext/manifest.json version is not ${TAG#v}"; exit 1; }
           KG_VERSION="${TAG#v}" NFPM="$(go env GOPATH)/bin/nfpm" bash tools/build-linux.sh
+
+      - name: The programs and the packages name exactly this source
+        run: node tools/program-source.mjs dist/linux/*
 
       # Unlike a development build this tag must be installable now. The
       # Linux build above also prepares the embedded data for the Go tests.
@@ -203,7 +213,7 @@ jobs:
           KG_ONLINE=1 KG_EXPECT_EXT_VERSION="$version" \
             go -C agent test ./internal/core -run '^TestStoresPublishTheseIDs$' -count=1 -v
 
-      - name: Keep the packages for the publish job
+      - name: Keep the packages for the tests and the release
         uses: actions/upload-artifact@v4
         with:
           name: linux-files
@@ -271,7 +281,7 @@ jobs:
           echo "$fp" > ../dist/android-certificate-sha256.txt
           echo "Certificate SHA-256: $fp"
 
-      - name: Keep the APK for the publish job
+      - name: Keep the APK for the release
         if: env.HAS_KEY == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -289,8 +299,18 @@ jobs:
           path: android/app/build/outputs/apk/release/
           retention-days: 30
 
-  publish:
-    needs: [windows, extension, linux, android]
+  # The files of this run replace the published 0.7.3 on every system that Guard supports. Without
+  # success on all of them there is no draft, and tools/release-check.mjs asks for each one again.
+  upgrade:
+    needs: [windows, linux]
+    uses: ./.github/workflows/upgrade.yml
+    with:
+      tag: ${{ inputs.tag || github.ref_name }}
+    permissions:
+      contents: read
+
+  draft:
+    needs: [windows, extension, linux, android, upgrade]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -302,11 +322,15 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Publish the release
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG has a release or a draft already. Nothing is overwritten."
+            exit 1
+          fi
           cd dist
           v="${TAG#v}"
           linux="raisesteady-guard_${v}-1_amd64.deb raisesteady-guard_${v}-1_arm64.deb raisesteady-guard-${v}-1.x86_64.rpm raisesteady-guard-${v}-1.aarch64.rpm raisesteady-guard-${v}-linux-amd64.tar.gz raisesteady-guard-${v}-linux-arm64.tar.gz"
@@ -328,11 +352,13 @@ jobs:
             echo
             echo "**Windows 10 and 11:** download \`RaiseSteadyGuardSetup.exe\` and run it; Windows asks for an administrator."
             echo
-            echo "**Linux** (64-bit, with systemd): install the file for your system, then run \`sudo raisesteady-guard setup\`."
+            echo "**Linux** (64-bit, with systemd): install the file for your system, then open RaiseSteady Guard in the app menu and finish the setup. Protection starts after the setup. (In a terminal: \`sudo raisesteady-guard setup\`.)"
             echo "- Ubuntu, Debian, Linux Mint: \`raisesteady-guard_${v}-1_amd64.deb\`, then \`sudo apt install ./raisesteady-guard_${v}-1_amd64.deb\`"
             echo "- Fedora and other RPM systems: \`raisesteady-guard-${v}-1.x86_64.rpm\`, then \`sudo dnf install ./raisesteady-guard-${v}-1.x86_64.rpm\`"
             echo "- Other Linux: \`raisesteady-guard-${v}-linux-amd64.tar.gz\`, unpack it, then \`sudo ./install.sh\`"
             echo "- ARM computers: the files marked arm64 or aarch64."
+            echo
+            echo "Installed copies from 0.4.6 on update themselves. On Fedora, 0.7.3 and older usually cannot: download the new file and run the same command once. Your settings, your PIN and today's time stay."
             echo
             if [ -n "$android" ]; then
               echo "**Android:** \`$android\` (Android 10 or later). Certificate SHA-256: \`$fp\`. Install it on the child's phone or tablet as the [README]($home#android) says (allow \"Install unknown apps\" for your browser or files app)."
@@ -345,15 +371,15 @@ jobs:
             if [ "$SIGN" = true ]; then
               echo "**[Code signing policy]($home#code-signing-policy):** Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)."
             else
-              echo "**[Code signing policy]($home#code-signing-policy):** these files are not code-signed yet; free signing through SignPath Foundation is planned. Windows may show \"Windows protected your PC\": click More info, then Run anyway."
+              echo "These Windows files are unsigned. If you see a warning, close the installer and wait for a verified release. [Code signing policy]($home#code-signing-policy)"
             fi
             echo
             echo "Made with AI and provided \"as is\", without any guarantee; support is voluntary and updates are not promised. Read [About this project]($home#about-this-project) before you install."
             echo
-            echo "Firefox: the extension is signed by Mozilla, comes with the installer and the Linux packages, and installs by itself. Chrome, Edge and Brave: it installs from their stores once it is published there. The extension zips are the store packages, also for testing."
+            echo "Firefox: the extension is signed by Mozilla, comes with the installer and the Linux packages, and installs by itself. Chrome, Edge and Brave: it installs by itself from the Chrome Web Store. The extension zips are the store packages, also for testing."
             echo
             echo "Checksums: SHA256SUMS.txt."
           } > notes.md
           # shellcheck disable=SC2086
-          gh release create "$TAG" --verify-tag --title "RaiseSteady Guard ${v}" --notes-file notes.md \
+          gh release create "$TAG" --draft --verify-tag --title "RaiseSteady Guard ${v}" --notes-file notes.md \
             RaiseSteadyGuardSetup.exe raisesteady-guard-*-chromium.zip raisesteady-guard-*-firefox.zip $linux ${android:+$android $android.sha256} SHA256SUMS.txt

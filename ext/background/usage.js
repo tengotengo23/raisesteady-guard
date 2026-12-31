@@ -12,7 +12,7 @@ export const MAX_GAP_SEC = 120;        // a longer gap means sleep or a stopped 
 export const BREAK_RESET_SEC = 5 * 60; // 5 minutes away from the screen resets the break timer
 export const WARN_SEC = 5 * 60;        // warn 5 minutes before a limit
 const MAX_DOMAINS = 400;
-export const MAX_PENDING_SEARCHES = 50;
+
 
 const zero = () => ({ browseSec: 0, videoSec: 0, learningSec: 0, domains: {} });
 
@@ -20,7 +20,7 @@ export function emptyUsage(day) {
   return { day, ...zero(), pending: zero(), lastMs: null, obs: null, contSec: 0, lastUseMs: null, warned: {} };
 }
 
-/** Observation shape: { focused, active, domain, learning, own, video, videoDomain, videoLearning }. */
+/** Observation shape: { focused, active, domain, learning, own, video, videoDomain, videoLearning, help, videoHelp }. */
 export function emptyObs() {
   return { focused: false, active: false, domain: null, learning: false, own: false, video: false, videoDomain: null, videoLearning: false };
 }
@@ -37,13 +37,15 @@ function add(u, field, dt, domain) {
 
 function credit(u, o, dt, nowMs) {
   if (!o || dt <= 0) return;
+  // P2-418: time on a helpline counts like any other, but the report never names the site.
+  const named = (d) => (d && (d === o.domain ? o.help : o.videoHelp) ? null : d);
   const videoCounts = !!(o.video && !o.videoLearning);
   const foreground = !!(o.focused && o.active && o.domain && !o.own);
   if (videoCounts) {
-    add(u, 'browseSec', dt, o.videoDomain || o.domain);
+    add(u, 'browseSec', dt, named(o.videoDomain || o.domain));
     add(u, 'videoSec', dt);
   } else if (foreground && !o.learning) {
-    add(u, 'browseSec', dt, o.domain);
+    add(u, 'browseSec', dt, named(o.domain));
   } else if ((foreground && o.learning) || (o.video && o.videoLearning)) {
     add(u, 'learningSec', dt);
   }
@@ -130,12 +132,43 @@ export function dueNotices(u, st, { breakEveryMin, minutesToBed = Infinity }) {
   return out;
 }
 
-/** Count one search for the next report (P2-160). The agent keeps them only while the parent has them on. */
-export function addSearch(u, q) {
-  if (!q) return u;
-  const bag = u.pending.searches || (u.pending.searches = {});
-  if (bag[q] != null || Object.keys(bag).length < MAX_PENDING_SEARCHES) bag[q] = (bag[q] || 0) + 1;
-  return u;
+// Unsent batches live only in this worker. A restart may undercount.
+// Never place a search, per-event timestamp or digest in the usage object.
+const categories = ['learning','creative','nature'];
+export function searchSummary() {
+  let scope = null, day = null, pending = {}, batch = null;
+  return {
+    configure(state) {
+      const next = state?.searches === true && typeof state.searchSummaryKey === 'string' &&
+        /^[a-f0-9]{32}$/.test(state.searchSummaryKey) && /^\d{4}-\d\d-\d\d$/.test(state.day)
+        ? state.searchSummaryKey : null;
+      if (scope !== next || day !== state?.day) {
+        pending = {}; batch = null;
+        scope = next; day = state?.day;
+      }
+      return scope !== null;
+    },
+    add(category) {
+      if (!scope || !categories.includes(category)) return;
+      pending[category] = Math.min(100, (pending[category] || 0) + 1);
+    },
+    report() {
+      if (!scope || batch) return batch;
+      const counts = {};
+      for (const key of categories) {
+        const n = pending[key] || 0;
+        if (n < 5) continue;
+        counts[key] = n - n % 5;
+        pending[key] = n % 5;
+      }
+      if (Object.keys(counts).length) {
+        const id = crypto.randomUUID().replaceAll('-', '');
+        batch = Object.freeze({scope, id, counts:Object.freeze(counts)});
+      }
+      return batch;
+    },
+    ack(id) { if (batch && batch.id === id) batch = null; },
+  };
 }
 
 /** Take up to `max` seconds per field from pending for one agent report; the rest is dropped (the agent caps it anyway). */
@@ -148,8 +181,6 @@ export function takeReport(u, max = 120) {
     domains: {},
   };
   for (const [d, s] of Object.entries(p.domains)) { const r = Math.round(s); if (r > 0) body.domains[d] = Math.min(max, r); }
-  const searches = Object.entries(p.searches || {}).slice(0, 20);
-  if (searches.length) body.searches = Object.fromEntries(searches);
   return body;
 }
 

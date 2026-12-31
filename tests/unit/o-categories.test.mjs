@@ -1,4 +1,4 @@
-// P2-294: six categories with their own switches, the legacy one-switch key, the term map (every
+// Topic categories, the legacy one-switch key, the term map (every
 // term id has one category and an R trace) and the cases that must stay open in each language.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -16,15 +16,15 @@ const extData = JSON.parse(readFileSync(new URL('../../ext/data/topics.json', im
 const T = K.create(data);
 const cat = (s) => [...new Set(T.find(s).filter((x) => x.w >= 2).map((x) => x.cat))];
 
-test('six categories; five have a switch; sexual has none', () => {
-  assert.deepEqual([...K.CATS], ['sexual', 'identity', 'violence', 'origins', 'occult', 'bait']);
-  assert.deepEqual([...K.SWITCHABLE], ['identity', 'violence', 'origins', 'occult', 'bait']);
+test('nine categories with eight switches and one fixed protection', () => {
+  assert.deepEqual([...K.CATS], ['sexual', 'identity', 'violence', 'origins', 'occult', 'bait', 'nasa', 'monuments', 'politics']);
+  assert.deepEqual([...K.SWITCHABLE], ['identity', 'violence', 'origins', 'occult', 'bait', 'nasa', 'monuments', 'politics']);
   assert.deepEqual([...BG_SWITCHABLE], [...K.SWITCHABLE]);
   assert.deepEqual([...CAT_KEYS], [...K.SWITCHABLE]);
   assert.deepEqual(Object.keys(data.categories).sort(), [...K.CATS].sort());
   assert.equal(data.categories.sexual.switch, false);
   for (const c of K.SWITCHABLE) assert.equal(data.categories[c].switch, true, c);
-  assert.equal(data.version, 2);
+  assert.equal(data.version, 4);
 });
 
 test('the built extension carries the same rules file', () => {
@@ -58,10 +58,10 @@ test('category traces follow the map: violence R4, origins R25, bait R32 or R33'
   }
 });
 
-test('catsOn: everything on by default; sexual cannot be switched off', () => {
+test('raw matcher includes every category for review and keeps fixed protection', () => {
   const all = K.catsOn();
   for (const c of K.CATS) assert.equal(all[c], true, c);
-  const off = K.catsOn({ sexual: false, identity: false, violence: false, origins: false, occult: false, bait: false });
+  const off = K.catsOn(Object.fromEntries(K.CATS.map(k => [k, false])));
   assert.equal(off.sexual, true);
   for (const c of K.SWITCHABLE) assert.equal(off[c], false, c);
   assert.equal(K.catsOn({ violence: 0 }).violence, true, 'only a real false switches off');
@@ -71,6 +71,7 @@ test('switches: each category off lets only its own titles through', () => {
   const S = {
     identity: 'lgbt pride for kids', violence: 'zombie survival', origins: 'theory of evolution explained',
     occult: 'tarot reading for beginners', bait: 'skibidi toilet all episodes',
+    nasa: 'Moon landings', monuments: 'How pyramids were built', politics: 'Political parties',
   };
   for (const [c, s] of Object.entries(S)) assert.deepEqual(cat(s), [c], s);
   for (const c of K.SWITCHABLE) {
@@ -97,10 +98,11 @@ test('sites follow their category switch', () => {
   assert.equal(T.only({ occult: false }).matchPage({ host: 'glaad.org', path: '/' }).hit, true);
 });
 
-test('background: catsOf reads cats, the legacy key, or all on', () => {
-  assert.deepEqual(catsOf({}), { identity: true, violence: true, origins: true, occult: true, bait: true });
-  assert.deepEqual(catsOf({ topics: false }), { identity: false, violence: false, origins: false, occult: false, bait: false });
-  assert.deepEqual(catsOf({ topics: true, cats: { bait: false } }), { identity: true, violence: true, origins: true, occult: true, bait: false });
+test('background: catsOf preserves existing preferences and leaves new choices off', () => {
+  const choices = { nasa: false, monuments: false, politics: false };
+  assert.deepEqual(catsOf({}), { identity: true, violence: true, origins: true, occult: true, bait: true, ...choices });
+  assert.deepEqual(catsOf({ topics: false }), { identity: false, violence: false, origins: false, occult: false, bait: false, ...choices });
+  assert.deepEqual(catsOf({ topics: true, cats: { bait: false } }), { identity: true, violence: true, origins: true, occult: true, bait: false, ...choices });
   assert.ok(!topicSearch('https://www.google.com/search?q=zombie+survival', { topics: false }, T));
   assert.ok(topicSearch('https://www.google.com/search?q=sexy+dance+video', { topics: false }, T));
   assert.ok(topicSearch('https://www.google.com/search?q=zombie+survival', { cats: { bait: false } }, T));

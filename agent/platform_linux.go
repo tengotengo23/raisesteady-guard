@@ -56,6 +56,11 @@ func openPage(_ agent.System, wait, login bool, stderr io.Writer) int {
 	return exitOK
 }
 
+func lastInput(stderr io.Writer) int {
+	fmt.Fprintln(stderr, "This command works on Windows only.")
+	return exitUsage
+}
+
 func isAdmin() bool { return os.Geteuid() == 0 }
 
 func isService() bool { return linuxsys.IsService() }
@@ -67,6 +72,9 @@ func runService(body func(ctx context.Context, logon <-chan string) error) error
 func dataDir() string { return "/var/lib/raisesteady-guard" }
 
 const adminHint = "Please run this with sudo."
+
+// canResetPin: sudo can remove Guard without the PIN, so it may replace the PIN too.
+const canResetPin = true
 
 // Linux browsers read policies for the whole computer, so every person's
 // account is protected.

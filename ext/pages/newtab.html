@@ -11,14 +11,28 @@
 <script type="module" src="newtab.js"></script>
 </head>
 <body>
-<main class="kg-wrap kg-enter">
+<main class="nt-page kg-enter">
+<div class="nt-banner">
+<div class="kg-wrap">
   <header class="nt-head">
-    <h1 id="greet"></h1>
+    <div class="nt-title"><p class="kg-brand" id="brand"></p><h1 id="greet"></h1></div>
+    <details id="quietHelp" class="local-help">
+      <summary data-i18n="quietTitle"></summary>
+      <p data-i18n="quietBody"></p>
+      <section id="sos" class="bp-sos" hidden>
+        <p id="sosLine" class="bp-help" aria-live="polite"></p>
+        <label class="bp-sos-pick"><span data-i18n="sosCountry"></span> <select id="sosCountry" class="kg-input"></select></label>
+      </section>
+    </details>
     <p id="honestPlayback" class="kg-small kg-muted" hidden data-i18n="honestPlayback"></p>
   </header>
 
   <p id="finishTime" class="kg-note" hidden></p>
-  <section aria-labelledby="timeTitle">
+  <div id="statusNotice" class="kg-note">
+    <span id="statusText" role="status" data-i18n="statusWait"></span>
+    <button type="button" id="retryStatus" class="kg-btn kg-ghost" hidden data-i18n="helpRetry"></button>
+  </div>
+  <section hidden aria-labelledby="timeTitle">
     <h2 id="timeTitle" class="kg-small kg-muted" data-i18n="timeLeftTitle"></h2>
     <div class="nt-time">
       <div class="kg-card">
@@ -33,8 +47,11 @@
     <p class="kg-small kg-muted" data-i18n="learningNote"></p>
   </section>
 
+</div>
+</div>
+<div class="kg-wrap nt-content">
   <p id="hold" class="kg-note" hidden role="status"></p>
-  <form id="search" class="nt-search" role="search" action="https://www.google.com/search" method="get">
+  <form id="search" hidden class="nt-search" role="search" action="https://www.google.com/search" method="get">
     <label for="q" class="kg-hidden" data-i18n="searchLabel"></label>
     <input id="q" name="q" class="kg-input" type="search" autocomplete="off" data-i18n-attr="placeholder:searchPlaceholder;aria-label:searchLabel">
     <input type="hidden" name="safe" value="active">
@@ -44,8 +61,26 @@
   <section id="learn" class="nt-section" hidden aria-labelledby="learnTitle">
     <h2 id="learnTitle" data-i18n="choose"></h2>
     <div id="learnCards"></div>
+    <p id="learnNotice" class="kg-note" role="status" hidden></p>
     <dialog id="lesson" aria-labelledby="lessonTitle">
       <h2 id="lessonTitle" tabindex="-1" autofocus></h2>
+      <button id="readAloud" type="button" class="kg-btn kg-ghost" data-i18n="readAloud" hidden></button>
+      <section id="study" hidden>
+        <div class="study-head"><b>Guard AI</b><span id="studyQuota"></span></div>
+        <p id="studyMode" role="status"></p>
+        <p class="kg-small kg-muted" data-i18n="studyPrivate"></p>
+        <div class="study-nav">
+          <select class="kg-input" id="studyPick" data-i18n-attr="aria-label:studySubject"></select>
+          <button type="button" id="studyClear" class="kg-btn kg-ghost" data-i18n="studyNew"></button>
+        </div>
+        <button id="studyStarter" type="button"></button>
+        <div id="studyMessages" role="log" aria-live="polite"></div>
+        <form id="studyForm" autocomplete="off">
+          <label for="studyInput" class="kg-label" data-i18n="studyQuestion"></label>
+          <textarea id="studyInput" class="kg-input" rows="2" maxlength="320" autocomplete="off" spellcheck="false" required></textarea>
+          <button class="kg-btn" type="submit" id="studySend" data-i18n="studySubmit"></button>
+        </form>
+      </section>
       <section id="lever" hidden>
         <p data-i18n="experiment"></p>
         <svg viewBox="0 0 360 156" role="img" id="leverDiagram">
@@ -64,6 +99,10 @@
         </svg>
         <label for="leverDistance" class="kg-label"><span data-i18n="distance"></span> <output id="leverCount" for="leverDistance"></output></label>
         <input id="leverDistance" type="range" min="1" max="5" value="3">
+        <div class="kg-row lever-steps">
+          <button type="button" id="leverCloser" class="kg-btn kg-ghost" data-step="-1" data-i18n="leverCloser"></button>
+          <button type="button" id="leverFarther" class="kg-btn kg-ghost" data-step="1" data-i18n="leverFarther"></button>
+        </div>
         <fieldset class="kg-cats">
           <legend data-i18n="predict"></legend>
           <div class="kg-row">
@@ -74,7 +113,91 @@
         </fieldset>
         <details id="leverHint"><summary data-i18n="hint"></summary><p data-i18n="leverHint"></p></details>
         <p id="leverResult" class="kg-note" role="status"></p>
-        <p id="leverTry" hidden data-i18n="door"></p>
+        <!-- the roles keep it a table for a screen reader when learn.css stacks the rows in a narrow window -->
+        <table id="leverTable" class="cool-table" role="table" hidden>
+          <caption data-i18n="leverCaption"></caption>
+          <thead role="rowgroup"><tr role="row"><td role="cell"></td><th scope="col" role="columnheader" data-i18n="leverLeft"></th><th scope="col" role="columnheader" data-i18n="leverRight"></th></tr></thead>
+          <tbody role="rowgroup">
+            <tr role="row"><th scope="row" role="rowheader" data-i18n="leverBlocks"></th><td role="cell">2</td><td role="cell">1</td></tr>
+            <tr role="row"><th scope="row" role="rowheader" data-i18n="leverSpaces"></th><td role="cell">2</td><td role="cell" id="leverRightSpaces"></td></tr>
+            <tr role="row"><th scope="row" role="rowheader" data-i18n="leverEffect"></th><td role="cell">4</td><td role="cell" id="leverRightEffect"></td></tr>
+          </tbody>
+        </table>
+        <fieldset id="leverTry" class="kg-cats" hidden>
+          <legend data-i18n="door"></legend>
+          <div class="kg-row">
+            <button type="button" class="kg-btn kg-ghost" data-door="handle" data-i18n="doorHandle"></button>
+            <button type="button" class="kg-btn kg-ghost" data-door="middle" data-i18n="doorMiddle"></button>
+            <button type="button" class="kg-btn kg-ghost" data-door="hinge" data-i18n="doorHinge"></button>
+          </div>
+          <p id="leverDoorNote" class="kg-note" role="status" hidden></p>
+        </fieldset>
+        <details id="leverReal" hidden>
+          <summary data-i18n="testBalance"></summary>
+          <p data-i18n="coinSetup"></p>
+          <p data-i18n="coinMove"></p>
+        </details>
+        <form id="leverAlone" autocomplete="off" hidden>
+          <label for="leverAnswer" class="kg-label" id="leverAsk"></label>
+          <div class="kg-row">
+            <input class="kg-input" id="leverAnswer" inputmode="numeric" maxlength="2" required pattern="[1-9]|1[0-2]">
+            <button type="submit" class="kg-btn" data-i18n="check"></button>
+          </div>
+          <p id="leverFeedback" role="status"></p>
+        </form>
+      </section>
+      <section id="cool" hidden>
+        <p id="coolPhase" class="kg-muted" hidden></p>
+        <p id="coolSetup"></p>
+        <fieldset id="coolPredict" class="kg-cats">
+          <legend data-i18n="coolPredict"></legend>
+          <div class="kg-row">
+            <button type="button" class="kg-btn" id="coolPredChanged" data-cool-predict="changed"></button>
+            <button type="button" class="kg-btn" id="coolPredPlain" data-cool-predict="plain"></button>
+            <button type="button" class="kg-btn" data-cool-predict="same" data-i18n="coolSame"></button>
+          </div>
+        </fieldset>
+        <div id="coolData" hidden>
+          <table class="cool-table">
+            <caption id="coolCaption"></caption>
+            <thead><tr><th scope="col" id="coolColMin"></th><th scope="col" id="coolColChanged"></th><th scope="col" id="coolColPlain"></th></tr></thead>
+            <tbody id="coolRows"></tbody>
+          </table>
+          <svg id="coolChart" viewBox="0 0 320 136" aria-hidden="true">
+            <path d="M34 16V120H306" fill="none" stroke="var(--kg-line)" stroke-width="2"/>
+            <polyline data-line="changed" fill="none" stroke="var(--kg-accent)" stroke-width="3" stroke-linejoin="round"/>
+            <polyline data-line="plain" fill="none" stroke="var(--kg-text-2)" stroke-width="3" stroke-dasharray="8 6" stroke-linejoin="round"/>
+          </svg>
+          <p class="cool-key" aria-hidden="true"><span><i class="cool-solid"></i><span id="coolKeyChanged"></span></span> <span><i class="cool-dashed"></i><span id="coolKeyPlain"></span></span></p>
+        </div>
+        <form id="coolForm" autocomplete="off" hidden>
+          <label for="coolAnswer" class="kg-label" id="coolQuestion"></label>
+          <div class="kg-row">
+            <input class="kg-input" id="coolAnswer" inputmode="numeric" maxlength="2" required pattern="[0-9]{1,2}">
+            <button type="submit" class="kg-btn" data-i18n="check"></button>
+            <button type="button" id="coolHint" class="kg-btn kg-ghost" data-i18n="hint"></button>
+          </div>
+        </form>
+        <fieldset id="coolClaims" class="kg-cats" hidden>
+          <legend data-i18n="coolExplainQ"></legend>
+          <div class="cool-claims">
+            <button type="button" class="kg-btn kg-ghost" data-claim="stop"></button>
+            <button type="button" class="kg-btn kg-ghost" data-claim="right"></button>
+            <button type="button" class="kg-btn kg-ghost" data-claim="all"></button>
+          </div>
+        </fieldset>
+        <p id="coolFeedback" role="status"></p>
+        <button id="coolNext" type="button" class="kg-btn" data-i18n="coolNext" hidden></button>
+        <button id="coolAgain" type="button" class="kg-btn" data-i18n="coolAnother" hidden></button>
+      </section>
+      <section id="think" hidden>
+        <div id="thinkSubjects" class="kg-row"></div>
+        <p id="thinkPhase" class="kg-muted" hidden></p>
+        <p id="thinkStory"></p>
+        <p id="thinkQuestion"></p>
+        <div id="thinkOptions" class="think-options" role="group" aria-labelledby="thinkStory thinkQuestion"></div>
+        <p id="thinkFeedback" role="status"></p>
+        <button id="thinkNext" type="button" class="kg-btn" hidden></button>
       </section>
       <section id="math" hidden>
         <div id="coach" hidden>
@@ -113,6 +236,7 @@
       <section id="audiobook" hidden>
         <p id="bookName" dir="auto"></p>
         <audio id="bookPlayer" controls preload="metadata" hidden aria-labelledby="bookName"></audio>
+        <button id="bookStart" type="button" class="kg-btn kg-ghost" data-i18n="bookStart" hidden></button>
         <details id="bookAdmin">
           <summary data-i18n="bookAdmin"></summary>
           <p class="kg-muted" data-i18n="bookNote"></p>
@@ -120,7 +244,7 @@
             <label class="kg-label" for="bookFile">MP3 · M4B · M4A · OGG · WAV (≤ 512 MB)</label>
             <input id="bookFile" type="file" accept=".mp3,.m4a,.m4b,.ogg,.wav">
             <label class="kg-label" for="bookPin" data-i18n="bookPin"></label>
-            <input id="bookPin" class="kg-input" type="password" autocomplete="off" inputmode="numeric" required pattern="[0-9]{4,8}" maxlength="8">
+            <input id="bookPin" class="kg-input kg-pin" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="numeric" required pattern="[0-9]{4,8}" maxlength="8" data-1p-ignore data-lpignore="true" data-form-type="other">
             <div class="kg-row">
               <button type="submit" class="kg-btn" data-i18n="bookSave"></button>
               <button id="bookRemove" type="submit" class="kg-btn kg-ghost" hidden data-i18n="bookRemove"></button>
@@ -134,6 +258,7 @@
         <p data-i18n="samaritan"></p>
         <p class="kg-note" data-i18n="discussion"></p>
       </section>
+      <p id="lessonPrivacy" class="kg-small kg-muted" data-i18n="lessonPrivacy" hidden></p>
       <form method="dialog"><button type="submit" class="kg-btn kg-ghost" data-i18n="finish"></button></form>
     </dialog>
   </section>
@@ -145,9 +270,12 @@
 
   <section id="vids" class="nt-section" hidden aria-labelledby="vidsTitle">
     <h2 id="vidsTitle" data-i18n="videosTitle"></h2>
+    <button type="button" id="showPreviews" class="kg-btn kg-ghost" data-i18n="showPreviews" aria-describedby="previewNotice"></button>
+    <p id="previewNotice" class="kg-small kg-muted" data-i18n="previewNotice"></p>
     <div id="videoGrid" class="nt-videos" aria-live="polite"></div>
     <button type="button" id="rotateVideos" class="kg-btn kg-ghost" data-i18n="rotateVideos"></button>
   </section>
+</div>
 </main>
 </body>
 </html>

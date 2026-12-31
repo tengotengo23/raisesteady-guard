@@ -18,6 +18,9 @@ func platformTarget() (key, kind string, err error) {
 	return "windows-amd64", "exe", nil
 }
 
+// platformListed: the setup ends an update that was cut short by itself.
+func platformListed(kind, version string) bool { return true }
+
 // platformInstall starts the verified setup silently in update mode
 // (/S /UPDATE): it keeps the account, age, PIN and settings, stops and
 // restarts the service, and restores the old agent if anything fails. The
