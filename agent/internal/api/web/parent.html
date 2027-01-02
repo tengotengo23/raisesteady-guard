@@ -492,6 +492,8 @@
       <select id="tz" name="tz">{{range .TZ}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
       <p class="hint">{{t .Lang "tz_note"}}</p>
       <label class="check"><input type="checkbox" name="focusMode" aria-describedby="focus-hint"{{if .Settings.FocusMode}} checked{{end}}> <span>{{t .Lang "focus"}}</span></label>
+      <input type="hidden" name="videoVoiceSetting" value="1">
+      <label class="check"><input type="checkbox" name="videoVoice"{{if not .Settings.VideoVoiceOff}} checked{{end}}> <span>{{t .Lang "videoVoice"}}</span></label>
       <p class="hint" id="focus-hint">{{t .Lang "focus_note"}}</p>
       <fieldset class="learning-settings">
         <legend>{{t .Lang "growTitle"}}</legend>

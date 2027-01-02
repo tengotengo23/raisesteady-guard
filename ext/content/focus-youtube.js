@@ -713,6 +713,14 @@ a.nav-btn:hover { border-color: var(--accent); }
   // 3-5: a watch page of a channel that is not curated goes to the block page. The player is hidden and
   // paused while we check (YouTube's data for this video, or the owner link once the page shows this video).
   let watchCheck = null, checksReady = false;
+  // Isolated extension world only. A pending screen or an expired parent pass
+  // must not keep producing audio after the player has been covered.
+  globalThis.kgVoicePermitted = () => {
+    if (!known || de.classList.contains('kg-hold') || !/^\/(?:watch|live)(?:\/|$)/.test(location.pathname)) return false;
+    if (st.youtubeMode !== 'curated') return true;
+    return !!(watchCheck?.done && !watchCheck.closed && watchCheck.url === location.href &&
+      (!watchCheck.until || watchCheck.until > Date.now()));
+  };
   function pauseAllVideos(recordSet = null) {
     for (const v of document.querySelectorAll('video')) {
       try { if (!v.paused) { v.pause(); recordSet?.add(v); } } catch { /* closed */ }

@@ -85,6 +85,7 @@ function showForm(s) {
   for (const k of ['browse', 'video']) $(`${k}None`).addEventListener('change', (e) => { $(`${k}Min`).disabled = e.target.checked; });
   $('bedNone').addEventListener('change', (e) => { $('bedStart').disabled = $('bedEnd').disabled = e.target.checked; });
   $('focusMode').checked = settings.focusMode !== false;
+  $('videoVoice').checked = settings.videoVoiceOff !== true;
   for (const key of ['blockAI', 'screenedOnly', 'bibleAllowed','finishSelf']) $(key).checked = settings[key] === true;
   $('adblock').checked = settings.adblock !== false;
   const switches = topicSwitches(settings.cats, settings.topics);
@@ -113,6 +114,7 @@ async function save(e) {
     limits: { browseMin: num('browseMin', 'browseNone'), videoMin: num('videoMin', 'videoNone') },
     bedtime: $('bedNone').checked ? null : { start: $('bedStart').value, end: $('bedEnd').value },
     focusMode: $('focusMode').checked,
+    videoVoiceOff: !$('videoVoice').checked,
     finishSelf: $('finishSelf').checked, blockAI: $('blockAI').checked, screenedOnly: $('screenedOnly').checked, bibleAllowed: $('bibleAllowed').checked,
     adblock: $('adblock').checked,
     cats: Object.fromEntries(CATS.map((k) => [k, $(`cat-${k}`).checked])),

@@ -162,6 +162,7 @@ var strs = map[string]map[string]string{
 	"bedtime":             {"en": "Bedtime", "ka": "ძილის დრო", "ru": "Время сна"},
 	"starts":              {"en": "Starts", "ka": "იწყება", "ru": "Начало"},
 	"ends":                {"en": "Ends", "ka": "მთავრდება", "ru": "Конец"},
+	"videoVoice":          {"en": "Offer video translation on this device. The browser may download language packs. No video or captions are sent to a translation service.", "ka": "ამ მოწყობილობაზე ვიდეოს თარგმნის შეთავაზება. ბრაუზერმა შეიძლება ენის პაკეტები ჩამოტვირთოს. ვიდეო და სუბტიტრები თარგმნის სერვისს არ ეგზავნება.", "ru": "Предлагать перевод видео на этом устройстве. Браузер может скачать языковые пакеты. Видео и субтитры не отправляются в службу перевода."},
 	"focus":               {"en": "Focus mode: no feeds on YouTube and scroll sites", "ka": "ფოკუსის რეჟიმი: ლენტის გარეშე YouTube-სა და სოციალურ ქსელებში", "ru": "Режим фокуса: без ленты на YouTube и в соцсетях"},
 	"focus_note":          {"en": "Shows a search box and videos from chosen learning channels instead of the feeds, also on the new tab page. The videos are loaded from YouTube.", "ka": "ლენტის ნაცვლად აჩვენებს საძიებო ველს და შერჩეული საგანმანათლებლო არხების ვიდეოებს, ახალი ჩანართის გვერდზეც. ვიდეოები YouTube-იდან იტვირთება.", "ru": "Вместо ленты показывает поле поиска и видео выбранных обучающих каналов, также на странице новой вкладки. Видео загружаются с YouTube."},
 	"adblock":             {"en": "Ad blocker", "ka": "რეკლამის ბლოკირება", "ru": "Блокировка рекламы"},

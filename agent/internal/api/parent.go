@@ -637,6 +637,9 @@ func (s *Server) handleSave(w http.ResponseWriter, r *http.Request, lang string,
 			st.Block = removeStr(st.Block, d)
 		}
 		st.FocusMode = f.Get("focusMode") == "on"
+		if f.Get("videoVoiceSetting") == "1" {
+			st.VideoVoiceOff = f.Get("videoVoice") != "on"
+		}
 		if f.Get("learningSettings") == "1" {
 			st.ScreenedOnly = f.Get("screenedOnly") == "on"
 			st.ShowPlayback = f.Get("showPlayback") == "on"

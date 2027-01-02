@@ -10,6 +10,7 @@ import { observePlayer, playedID } from './playback.js';
 import { validVideoID, videoUntil, watchID } from './video-pass.js';
 import { initAdblock } from './adblock.js';
 import { BUILD } from './build-info.js';
+import { voiceAllowed, voiceLabels } from './video-voice.js';
 import { APP_NAME } from '../ui/brand.js';
 import { loadI18n, uiLang } from '../ui/i18n.js';
 import { resolveConfig, publicConfig, readManaged, readLocalSettings, loadJSON, SETTINGS_KEY, bandById, topicSwitches } from './config.js';
@@ -973,6 +974,7 @@ function validSettings(inp) {
   if (inp.bedtime === null || inp.bedtime === false) out.bedtime = null;
   else if (inp.bedtime) { const b = normBedtime(inp.bedtime); if (!b) throw new Error('bedtime'); out.bedtime = b; }
   out.focusMode = inp.focusMode !== false;
+  out.videoVoiceOff = inp.videoVoiceOff === true;
   out.finishSelf = inp.finishSelf === true;
   out.blockAI = inp.blockAI === true;
   out.bibleAllowed = inp.bibleAllowed === true;
@@ -999,6 +1001,7 @@ async function saveSettings(msg) {
   let next;
   try { next = validSettings(msg.settings || {}); } catch (e) { return { ok: false, error: e.message }; }
   next.pin = local.pin;
+  if (typeof msg.settings?.videoVoiceOff !== 'boolean') next.videoVoiceOff = local.videoVoiceOff === true;
   if (msg.newPin != null && msg.newPin !== '') {
     if (!PIN_RE.test(String(msg.newPin))) return { ok: false, error: 'newPin' };
     next.pin = await hashPin(String(msg.newPin));
@@ -1037,6 +1040,7 @@ async function statusView() {
     tutor: activeMode()!=='parent' && agentFresh() && agentState.tutor === true && !s.paused && !s.bedtime,
     lessonsErased: agentState?.lessonsErased || 0, // when a parent last erased the learning record (P2-418)
     showPlayback: activeMode()!=='parent' && !cfg.standalone && agentState?.showPlayback === true,
+    videoVoiceOff: cfg.videoVoiceOff,
     searchesOn: activeMode()!=='parent' && agentFresh() && !!summaryScope,
     canRequest: activeMode()!=='parent' && !cfg.standalone,
     canRequestVideo: activeMode()!=='parent' && !cfg.standalone && cfg.band?.youtubeMode === 'curated' && agentState?.videoRequests === true,
@@ -1057,6 +1061,11 @@ async function handle(msg, sender) {
   const type = msg.type.slice('kg:core:'.length);
   if (type === 'config') return publicConfig(cfg);
   if (isWebFrame(sender)) {
+    if (type === 'voice-access') {
+      const state = guardState();
+      if (cfg.videoVoiceOff || !voiceAllowed(sender, state, topics.helplines(), cfg.standalone || agentFresh())) return { ok: false };
+      return { ok: true, lang: cfg.lang, ...(msg.open === true ? { labels: voiceLabels(t) } : {}) };
+    }
     if (type==='image-mode')return imageConfig();
     if (type==='hide-image'&&activeMode()==='together'){
       const host=hostOf(sender.tab.url);

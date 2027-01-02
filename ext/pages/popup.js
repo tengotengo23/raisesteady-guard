@@ -22,6 +22,18 @@ async function main() {
   $('statusNotice').hidden = true;
   $('ppTime').parentElement.hidden = $('ppOn').parentElement.hidden = false;
   $('parent').hidden = false;
+  const voiceButton = $('voiceOpen');
+  if (voiceButton) {
+    voiceButton.hidden = !!(s.videoVoiceOff || s.paused || s.homework || s.timeOver || s.videoOver || s.finish?.until);
+    voiceButton.onclick = async () => {
+      try {
+        const [active] = await api.tabs.query({active: true, currentWindow: true});
+        const opened = await api.tabs.sendMessage(active.id, {type:'kg:open-voice'}, {frameId:0});
+        if (opened?.ok) { window.close(); return; }
+      } catch { /* No permitted player on this tab. */ }
+      $('voiceInfo').hidden = false;
+    };
+  }
   if(!s.standalone && s.access){
     $('pc').hidden=false;
     const mode=t(({parent:'pcParent',together:'pcTogether',child:'pcChild'})[s.access]);

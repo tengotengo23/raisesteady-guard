@@ -373,6 +373,7 @@ type State struct {
 	ScreenedOnly    bool         `json:"screenedOnly"`
 	BibleAllowed    bool         `json:"bibleAllowed"`
 	FocusMode       bool         `json:"focusMode"`
+	VideoVoiceOff   bool         `json:"videoVoiceOff"`
 	Adblock         bool         `json:"adblock"`
 	SettingsVersion int          `json:"settingsVersion"`
 	Now             string       `json:"now"`
@@ -454,6 +455,7 @@ func (s *Server) stateFor(cfg core.Config, acct int, current bool) State {
 		BedtimeActive: a.BedtimeActiveAt(now),
 		Allow:         a.Allow, Block: a.Block, Sites: sites, Pages: pages, PageOnce: true,
 		FocusMode: a.FocusMode, Adblock: a.Adblock,
+		VideoVoiceOff: a.VideoVoiceOff || cfg.SetupPending,
 		Tutor:         tutorActive(cfg, acct, now),
 		LessonsErased: a.LessonsErased,
 		Study:         s.studyStatus(cfg, acct, now),

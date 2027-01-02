@@ -91,6 +91,8 @@ export function resolveConfig({ bands, managed, local, agent, uiLang, localExtra
   return {
     ageBand: bandEntry.id || ageBand,
     finishSelf: !m && s.finishSelf === true && !!s.pin,
+    // A managed browser needs a matching parent switch in the agent.
+    videoVoiceOff: m ? waiting || a?.videoVoiceOff !== false : s.videoVoiceOff === true,
     blockAI: preferences?.blockAI === true, bibleAllowed,
     band: { ...bandEntry, ...(screenedOnly ? { youtubeMode: 'curated' } : {}), browseMin: limits.browseMin, videoMin: limits.videoMin, bedtime, ...(waiting ? { breakEveryMin: 0 } : {}) },
     focusMode, adblock, topics, cats,

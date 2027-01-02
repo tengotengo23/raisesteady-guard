@@ -1,6 +1,6 @@
 #!/bin/bash
 # from-073.sh KIND CASE OLD NEW
-#   KIND deb | rpm | tar    OLD the published 0.7.3 file (or an older one)    NEW the candidate
+#   KIND deb | rpm | tar    OLD a published package up to 0.9.0    NEW the candidate
 #   CASE absent     there is no Firefox policies.json before Guard
 #        pocket     another program made one (compact text, readable)
 #        malformed  there is one that Firefox cannot read
@@ -8,8 +8,8 @@
 #                   update an administrator puts their backup back
 #        fresh      no 0.7.3 at all: the candidate on a computer that never had
 #                   Guard, set up in a terminal while its service runs
-# A disposable machine with systemd only, as root. It installs 0.7.3, sets it
-# up, uses it, updates it with the very command the 0.7.3 updater runs, checks,
+# A disposable machine with systemd only, as root. It installs OLD, sets it
+# up, uses it, updates it with the command its updater runs, checks,
 # removes. One line for each check; exit 0 only if all passed.
 # The add-on file must be the signed one from signed/. Only while a new version is
 # still being made may that have another version; with RELEASE set it is a MISS.
@@ -65,13 +65,16 @@ install_new() {
     tar) unpack "$new" "$work/new" && sh "$work/new/install.sh" ;;
   esac </dev/null >"$work/said" 2>&1
 }
-# What install_linux.go of 0.7.3 starts, plus --wait for its exit code.
+# What install_linux.go starts, plus --wait for its exit code.
 update() {
   local code=0 unit how
   unit=$svc-update-$(date +%s%N)
   case $kind in
     deb) how=(/usr/bin/dpkg --force-confold -i "$new") ;;
-    rpm) how=(/usr/bin/rpm -U "$new") ;;
+    rpm)
+      if [ "$was" != 0.9.0 ]; then how=(/usr/bin/rpm -U "$new")
+      elif wants_signature; then how=(/usr/bin/dnf -y --disablerepo='*' install "$new")
+      else how=(/usr/bin/rpm -U --replacepkgs "$new"); fi ;;
     tar) unpack "$new" "$work/new"; how=(/bin/sh "$work/new/install.sh") ;;
   esac
   systemd-run "--unit=$unit" --wait --collect --quiet --property=KillMode=process --setenv=DEBIAN_FRONTEND=noninteractive "${how[@]}" || code=$?
@@ -154,16 +157,16 @@ if [ "$seed" = fresh ]; then
   finish; exit
 fi
 
-must 073-installs install_old
-must 073-answers up
-must 073-setup env KG_PIN=2468 "$prog" setup --yes --band 9-12 --pin-env KG_PIN --family-dns on
-must 073-version test "$(version)" = "$was"
-must 073-answers-after-setup soon used 0
+must "$was-installs" install_old
+must "$was-answers" up
+must "$was-setup" env KG_PIN=2468 "$prog" setup --yes --band 9-12 --pin-env KG_PIN --family-dns on
+must "$was-version" test "$(version)" = "$was"
+must "$was-answers-after-setup" soon used 0
 identity=$(token)
-must 073-counts-time curl -fsS --max-time 5 -H "X-KG-Token: $identity" -H 'Content-Type: application/json' -d '{"browser":"edge","browseSec":7}' $url/v1/usage
-protected 073 7
+must "$was-counts-time" curl -fsS --max-time 5 -H "X-KG-Token: $identity" -H 'Content-Type: application/json' -d '{"browser":"edge","browseSec":7}' $url/v1/usage
+protected "$was" 7
 
-if [ "$kind" = rpm ] && wants_signature; then
+if [ "$was" != 0.9.0 ] && [ "$kind" = rpm ] && wants_signature; then
   # This system takes no unsigned RPM from anybody but dnf: 0.7.3 cannot update itself here.
   check refused-by-the-system no update
   check refused-for-the-signature grep -i 'not verify' "$work/said"
@@ -174,8 +177,11 @@ if [ "$kind" = rpm ] && wants_signature; then
 else
   must update update
 fi
-case $seed in
-  absent)
+case "$was:$seed" in
+  0.9.0:pocket)
+    # The installed version already keeps a copy of the original Firefox file.
+    check no-legacy-warning no said "please read this" ;;
+  *:absent)
     check says-something test -s "$work/said"
     check says-nothing-about-a-file no said "please read this" ;;
   *)
@@ -190,9 +196,9 @@ signed_addon updated
 protected updated 7
 [ "$seed" != pocket ] || check updated-keeps-the-other-setting jq -e '.policies.DisablePocket == true' $fx
 note='rewrote this Firefox settings file'
-case $seed in
-  absent) check page-has-no-note page says no "$note" ;;
-  pocket | backup) check page-names-the-file page says yes "$note" ;;
+case "$was:$seed" in
+  0.9.0:pocket | *:absent) check page-has-no-note page says no "$note" ;;
+  *:pocket | *:backup) check page-names-the-file page says yes "$note" ;;
 esac
 
 if [ "$kind" != rpm ] || ! wants_signature; then
@@ -214,7 +220,9 @@ protected restarted 7
 all_gone
 case $seed in
   absent) check no-firefox-file test ! -e $fx; [ $folder = yes ] || check no-firefox-folder test ! -e /etc/firefox ;;
-  pocket) check setting-is-back jq -e '. == {policies: {DisablePocket: true}}' $fx ;;
+  pocket)
+    check setting-is-back jq -e '. == {policies: {DisablePocket: true}}' $fx
+    if [ "$was" = 0.9.0 ]; then check exact-original cmp "$work/seeded" $fx; fi ;;
   malformed) check text-is-back cmp "$work/seeded" $fx ;;
   backup) facts $fx >"$work/after"; check exactly-the-backup diff "$work/facts" "$work/after" ;;
 esac

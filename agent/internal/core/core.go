@@ -61,6 +61,7 @@ type Settings struct {
 	Allow         []string        `json:"allow"`
 	Block         []string        `json:"block"`
 	FocusMode     bool            `json:"focusMode"`
+	VideoVoiceOff bool            `json:"videoVoiceOff,omitempty"`
 	Adblock       bool            `json:"adblock"`
 	ShowPlayback  bool            `json:"showPlayback,omitempty"`
 	FinishSelf    bool            `json:"finishSelf,omitempty"`

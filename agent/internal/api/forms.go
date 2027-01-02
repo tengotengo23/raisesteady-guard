@@ -42,7 +42,7 @@ func fingerprint(c core.Config, i int, sec string) string {
 	case "news":
 		v = []any{c.News, c.NewsHidden}
 	case "limits":
-		v = []any{a.Band, a.BrowseMin, a.VideoMin, a.Bedtime, a.Weekend, a.Homework, a.Allow, a.Block, a.FocusMode, a.Adblock, a.FamilyDNSOff, a.ShowPlayback, a.FinishSelf, a.BlockAI, a.ScreenedOnly, a.BibleAllowed, a.SearchesOff, a.TopicsOff, a.CatsOff, a.OptIn, c.UTCOffsetMin}
+		v = []any{a.Band, a.BrowseMin, a.VideoMin, a.Bedtime, a.Weekend, a.Homework, a.Allow, a.Block, a.FocusMode, a.VideoVoiceOff, a.Adblock, a.FamilyDNSOff, a.ShowPlayback, a.FinishSelf, a.BlockAI, a.ScreenedOnly, a.BibleAllowed, a.SearchesOff, a.TopicsOff, a.CatsOff, a.OptIn, c.UTCOffsetMin}
 	case "apps":
 		v = []any{a.GameMin, a.Apps, a.Band}
 	case "pause":

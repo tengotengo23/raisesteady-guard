@@ -64,6 +64,8 @@ Explain the report to your child before the first session. A blocked page or a s
 
 ## 4. What leaves the device
 
+**Unreleased desktop video translation preview.** Guard requests local speech recognition on the playing video's audio track, local translation of short segments and voices flagged as local by the browser. The browser may request language packs. The player may load subtitle tracks. Guard keeps temporary segments in the open page and does not send captions, video addresses or audio to a translation provider. This does not change the site's own traffic or the separate optional playback reports. Pausing clears pending speech. Leaving the page, changing video, losing permission or stopping closes the translation session. No microphone fallback is intended. Real browser and device behavior must be verified before distribution.
+
 The free desktop app keeps the activity report on the computer. Local filtering still involves network connections. A service can see the IP address used to reach it.
 
 For example, suppose a child searches Google for “how does a lever work”. Google receives the question. A DNS lookup can reveal the Google domain to the DNS provider. Before version 0.9.0, the words could also appear in the local parent report.

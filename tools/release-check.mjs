@@ -23,7 +23,7 @@ export const ANDROID_SIGNER = '2f1543e39da9c5b0195c2f73643d6b203d6185ac8cab5f526
 // published 0.7.3 updated on each of them, and on Windows a parent signed in afterwards. The older
 // versions that update themselves go straight to the new one.
 const WINDOWS = ['windows-2022', 'windows-2025', 'windows-11-arm'];
-export const OLDER = ['0.4.6', '0.4.7', '0.5.0', '0.7.1', '0.7.2'];
+export const OLDER = ['0.4.6', '0.4.7', '0.5.0', '0.7.1', '0.7.2', '0.9.0'];
 export const SYSTEMS = [
   'ubuntu-24.04 amd64', 'ubuntu-24.04 arm64', 'ubuntu-22.04 amd64', 'debian-12 amd64', 'debian-13 amd64',
   'fedora-43 amd64', 'fedora-44 amd64', 'fedora-44 arm64', 'fedora-45 amd64',
