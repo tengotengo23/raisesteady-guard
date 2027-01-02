@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # RaiseSteady Guard for Android: end-to-end tests on a booted emulator (design 6.2).
-# CI runs it from ReactiveCircus/android-emulator-runner; it works on any device adb sees.
+# CI runs it from ReactiveCircus/android-emulator-runner. It removes Guard with everything it holds,
+# changes settings and installs test apps, so it runs on one emulator and nothing else: it stops when
+# a phone is plugged in or a second emulator runs. E2E_SERIAL=emulator-5554 names the one you mean.
 #
 #   E2E_OUT=<dir> E2E_CLASSES="SetupTest FilterTest GameTimeTest GuardTest ReportTest ParentTest LookTest" bash android/tools/e2e.sh
 #
@@ -31,10 +33,27 @@ E2E=com.raisesteady.guard.e2e
 RUNNER="$E2E.test/androidx.test.runner.AndroidJUnitRunner"
 DEV_DIR=/data/local/tmp/guard-e2e
 
+stop() { echo "e2e: $*"; exit 1; }   # before anything was changed
+prop() { adb shell getprop "$1" | tr -d '\r'; }
+
 adb wait-for-device
-API="$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+SERIAL="$(adb devices | tr -d '\r' | awk 'list && NF { print $1 } /^List of devices/ { list = 1 }')"
+COUNT="$(printf '%s' "$SERIAL" | grep -c .)"
+[ "$COUNT" = 1 ] || stop "$COUNT devices are connected. Leave one emulator running and disconnect everything else."
+case "$SERIAL" in emulator-*) ;; *) stop "the connected device is not an emulator. This test would remove Guard and its settings from it." ;; esac
+[ "${E2E_SERIAL:-$SERIAL}" = "$SERIAL" ] || stop "E2E_SERIAL names the emulator $E2E_SERIAL, but $SERIAL is running."
+export ANDROID_SERIAL="$SERIAL"      # from here on every adb call means this one
+# adb lists a phone behind a tunnel as emulator-5554 too; only a real emulator has these properties.
+case "$(prop ro.boot.qemu)|$(prop ro.kernel.qemu)|$(prop ro.hardware)" in
+  1\|* | *\|1\|* | *\|goldfish | *\|ranchu) ;;
+  *) stop "$SERIAL does not say that it is an emulator. This test would remove Guard and its settings from it." ;;
+esac
+API="$(prop ro.build.version.sdk)"
+case "$API" in '' | *[!0-9]*) stop "the emulator $SERIAL does not say its Android version." ;; esac
 OUT="${E2E_OUT:-$AND/build/e2e}/$API"
 [ "$RELEASE" = 1 ] && OUT="$OUT-release"
+# Only the results of an earlier run are replaced ("started" is the first file of a run).
+if [ -e "$OUT" ] && [ ! -f "$OUT/started" ]; then stop "$OUT holds something else than the results of an emulator test. Move it away first."; fi
 rm -rf "$OUT"; mkdir -p "$OUT/screens"
 # The emulator booted and this script runs: from here on a failure is a test failure, not a boot failure.
 date -u +%FT%TZ > "$OUT/started"
@@ -68,7 +87,7 @@ for a in "$APP_APK" "$E2E_APK" "$TEST_APK"; do [ -f "$a" ] || fail "missing $a (
 # A fresh install each run (an old device admin would refuse the uninstall: switch it off first).
 adb shell dpm remove-active-admin "$PKG/.guard.GuardAdminReceiver" >/dev/null 2>&1 || true
 adb uninstall "$PKG" >/dev/null 2>&1 || true
-if adb shell pm path "$PKG" 2>/dev/null | grep -q package:; then
+if grep -q package: < <(adb shell pm path "$PKG" 2>/dev/null); then
   fail "an older $PKG is still installed (a device admin cannot be removed by shell): wipe the emulator's data (-wipe-data)"
 fi
 for a in "$APP_APK" "$E2E_APK" "$TEST_APK"; do
@@ -134,7 +153,8 @@ adb pull "$DEV_DIR/." "$OUT/screens/" >/dev/null 2>&1 || true
 adb pull "/sdcard/Android/data/$E2E/files/screens/." "$OUT/screens/" >/dev/null 2>&1 || true
 sleep 2; kill "$LOGCAT_PID" 2>/dev/null || true; wait "$LOGCAT_PID" 2>/dev/null || true
 # No crash and no ANR in Guard or the test app (design 6.2 step 7).
-if grep -E "FATAL EXCEPTION|ANR in" -A3 "$OUT/logcat.txt" | grep -qE "Process: ($PKG|$E2E)[ ,]|ANR in ($PKG|$E2E)"; then
+# (Not a pipe into grep -q: with pipefail a long list of crashes ended the pipe early and read as "none".)
+if grep -qE "Process: ($PKG|$E2E)[ ,]|ANR in ($PKG|$E2E)" < <(grep -E "FATAL EXCEPTION|ANR in" -A3 "$OUT/logcat.txt"); then
   echo "e2e: a crash or ANR in logcat:"; grep -E "FATAL EXCEPTION|ANR in" -A8 "$OUT/logcat.txt" | head -40
   ok=0
 fi
